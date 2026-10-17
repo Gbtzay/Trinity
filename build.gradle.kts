@@ -40,6 +40,10 @@ subprojects {
         testImplementation("org.assertj:assertj-core:3.26.3")
     }
 
+    tasks.withType<JavaCompile>().configureEach {
+        options.release.set(21)
+    }
+
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
     }

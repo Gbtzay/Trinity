@@ -31,5 +31,11 @@ public class VersionRangeTest {
 
         VersionRange rangeEmpty = VersionRange.parse("");
         assertThat(rangeEmpty.matches("1.21.1")).isTrue();
+
+        VersionRange exact = VersionRange.parse("1.21.1");
+        assertThat(exact.matches(null)).isFalse();
+
+        VersionRange ge = VersionRange.parse(">=1.21.0");
+        assertThat(ge.matches(null)).isFalse();
     }
 }

@@ -7,6 +7,7 @@ public record VersionRange(String raw) {
 
     public boolean matches(String version) {
         if ("*".equals(raw) || "".equals(raw)) return true;
+        if (version == null) return false;
         if (raw.startsWith(">=")) {
             String floor = raw.substring(2).trim();
             return compare(version, floor) >= 0;
