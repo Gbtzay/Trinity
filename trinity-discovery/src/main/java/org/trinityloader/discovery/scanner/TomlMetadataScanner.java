@@ -161,8 +161,17 @@ public class TomlMetadataScanner {
                     if (depEntry != null) {
                         String depModId = depEntry.getString("modId");
                         if (depModId != null && !depModId.isBlank()) {
-                            String rawRange = depEntry.getString("versionRange");
-                            dependencies.put(depModId, normalizeVersionRange(rawRange));
+                            // 检查 mandatory 与 type 属性，排除可选依赖
+                            Boolean mandatory = depEntry.isBoolean("mandatory") ? depEntry.getBoolean("mandatory") : null;
+                            String depType = depEntry.getString("type");
+
+                            boolean isOptional = Boolean.FALSE.equals(mandatory)
+                                || "optional".equalsIgnoreCase(depType);
+
+                            if (!isOptional) {
+                                String rawRange = depEntry.getString("versionRange");
+                                dependencies.put(depModId, normalizeVersionRange(rawRange));
+                            }
                         }
                     }
                 }

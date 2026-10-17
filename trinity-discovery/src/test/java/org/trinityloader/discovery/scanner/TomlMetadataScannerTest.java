@@ -60,6 +60,38 @@ public class TomlMetadataScannerTest {
     }
 
     @Test
+    void testOptionalDependenciesExcludedFromMandatoryDependencies() {
+        String toml = """
+            [[mods]]
+            modId="mod_with_optional"
+            version="1.0.0"
+
+            [[dependencies.mod_with_optional]]
+            modId="required_dep"
+            mandatory=true
+            versionRange="[1.0.0,)"
+
+            [[dependencies.mod_with_optional]]
+            modId="optional_dep_by_mandatory_false"
+            mandatory=false
+            versionRange="[1.0.0,)"
+
+            [[dependencies.mod_with_optional]]
+            modId="optional_dep_by_type"
+            type="optional"
+            versionRange="[2.0.0,)"
+            """;
+
+        TomlMetadataScanner scanner = new TomlMetadataScanner();
+        List<ModMetadata> mods = scanner.parse(toml, ModType.NEOFORGE, Path.of("optional.jar"));
+
+        assertThat(mods).hasSize(1);
+        ModMetadata meta = mods.get(0);
+        assertThat(meta.dependencies()).containsOnlyKeys("required_dep");
+        assertThat(meta.dependencies().get("required_dep")).isEqualTo(">=1.0.0");
+    }
+
+    @Test
     void testScanNeoForgeFromJar(@TempDir Path tempDir) throws Exception {
         Path jarPath = tempDir.resolve("neoforge-sample.jar");
         String toml = """
