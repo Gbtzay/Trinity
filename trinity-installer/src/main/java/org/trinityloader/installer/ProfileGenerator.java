@@ -33,6 +33,11 @@ public class ProfileGenerator {
         arguments.put("game", List.of("--trinity.version", trinityVersion));
         root.put("arguments", arguments);
 
+        List<Map<String, Object>> libraries = List.of(
+            Map.of("name", "org.trinityloader:trinity-loader:" + trinityVersion)
+        );
+        root.put("libraries", libraries);
+
         Path jsonPath = versionDir.resolve(profileName + ".json");
         Files.writeString(jsonPath, gson.toJson(root));
         return jsonPath;

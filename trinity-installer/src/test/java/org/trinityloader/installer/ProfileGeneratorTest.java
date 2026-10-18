@@ -27,6 +27,8 @@ public class ProfileGeneratorTest {
         assertThat(content).contains("\"game\"");
         assertThat(content).contains("\"--trinity.version\"");
         assertThat(content).contains("\"1.0.0\"");
+        assertThat(content).contains("\"libraries\"");
+        assertThat(content).contains("org.trinityloader:trinity-loader:1.0.0");
     }
 
     @Test
@@ -39,6 +41,7 @@ public class ProfileGeneratorTest {
         assertThat(content).contains("\"id\": \"Trinity-1.20.4\"");
         assertThat(content).contains("\"inheritsFrom\": \"1.20.4\"");
         assertThat(content).contains("\"2.3.4\"");
+        assertThat(content).contains("org.trinityloader:trinity-loader:2.3.4");
     }
 
     @Test
@@ -55,7 +58,16 @@ public class ProfileGeneratorTest {
     @Test
     void testInstallerMainExecution(@TempDir Path tempDir) throws Exception {
         InstallerMain.main(new String[]{tempDir.toString(), "1.0.0", "1.21.1"});
+
         Path expectedJson = tempDir.resolve("versions").resolve("Trinity-1.21.1").resolve("Trinity-1.21.1.json");
         assertThat(Files.exists(expectedJson)).isTrue();
+
+        Path expectedLib = tempDir.resolve("libraries")
+                .resolve("org")
+                .resolve("trinityloader")
+                .resolve("trinity-loader")
+                .resolve("1.0.0")
+                .resolve("trinity-loader-1.0.0.jar");
+        assertThat(Files.exists(expectedLib)).isTrue();
     }
 }
