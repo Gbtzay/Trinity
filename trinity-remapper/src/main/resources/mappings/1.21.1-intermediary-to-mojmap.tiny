@@ -1,0 +1,21 @@
+tiny	2	0	intermediary	named
+c	net/minecraft/class_2246	net/minecraft/world/level/block/Blocks
+c	net/minecraft/class_2248	net/minecraft/world/level/block/Block
+	m	(Lnet/minecraft/class_2680;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_1657;Lnet/minecraft/class_1269;)Lnet/minecraft/class_1269;	method_9534	useWithoutItem
+c	net/minecraft/class_1792	net/minecraft/world/item/Item
+c	net/minecraft/class_1799	net/minecraft/world/item/ItemStack
+	m	()I	method_7947	getCount
+	m	(I)V	method_7939	setCount
+c	net/minecraft/class_1802	net/minecraft/world/item/Items
+c	net/minecraft/class_1297	net/minecraft/world/entity/Entity
+c	net/minecraft/class_1309	net/minecraft/world/entity/LivingEntity
+c	net/minecraft/class_1657	net/minecraft/world/entity/player/Player
+c	net/minecraft/class_3222	net/minecraft/server/level/ServerPlayer
+c	net/minecraft/class_1937	net/minecraft/world/level/Level
+c	net/minecraft/class_3218	net/minecraft/server/level/ServerLevel
+c	net/minecraft/class_2338	net/minecraft/core/BlockPos
+c	net/minecraft/class_2680	net/minecraft/world/level/block/state/BlockState
+c	net/minecraft/class_2960	net/minecraft/resources/ResourceLocation
+c	net/minecraft/class_2561	net/minecraft/network/chat/Component
+c	net/minecraft/class_310	net/minecraft/client/Minecraft
+c	net/minecraft/class_1269	net/minecraft/world/InteractionResult

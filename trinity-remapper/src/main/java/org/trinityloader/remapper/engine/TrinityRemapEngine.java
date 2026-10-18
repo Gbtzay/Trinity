@@ -41,13 +41,22 @@ public class TrinityRemapEngine implements RemapCacheManager.RemapperAction {
             throw new IllegalArgumentException("Input jar does not exist: " + input);
         }
 
+        Path effectiveMapping = mappingsPath;
+        if (effectiveMapping == null || !Files.exists(effectiveMapping)) {
+            try {
+                effectiveMapping = BuiltinMappingResolver.getOrExtractMapping("1.21.1");
+            } catch (Exception ignored) {
+                // If resolving fails, effectiveMapping stays null and copyFallback is used
+            }
+        }
+
         // If no mappings are specified, or input is not a zip archive, use copy fallback
-        if (mappingsPath == null || !Files.exists(mappingsPath) || !isZipArchive(input)) {
+        if (effectiveMapping == null || !Files.exists(effectiveMapping) || !isZipArchive(input)) {
             copyFallback(input, output);
             return;
         }
 
-        IMappingProvider mappingProvider = TinyUtils.createTinyMappingProvider(mappingsPath, fromNamespace, toNamespace);
+        IMappingProvider mappingProvider = TinyUtils.createTinyMappingProvider(effectiveMapping, fromNamespace, toNamespace);
         TinyRemapper remapper = TinyRemapper.newRemapper()
                 .withMappings(mappingProvider)
                 .ignoreConflicts(true)
