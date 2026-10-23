@@ -10,6 +10,7 @@ import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -106,30 +107,51 @@ public final class MixinClassRemapper {
         boolean changed = false;
         List<Object> values = annotation.values;
         for (int i = 0; i < values.size(); i++) {
-            Object value = values.get(i);
-            if (value instanceof String string) {
-                String mapped = index.remapString(string);
-                if (!mapped.equals(string)) {
-                    values.set(i, mapped);
-                    changed = true;
-                }
-            } else if (value instanceof List<?> nested) {
-                @SuppressWarnings("unchecked")
-                List<Object> nestedList = (List<Object>) nested;
-                for (int j = 0; j < nestedList.size(); j++) {
-                    Object item = nestedList.get(j);
-                    if (item instanceof String string) {
-                        String mapped = index.remapString(string);
-                        if (!mapped.equals(string)) {
-                            nestedList.set(j, mapped);
-                            changed = true;
-                        }
-                    }
-                }
-            } else if (value instanceof AnnotationNode nestedAnnotation) {
-                changed |= remapAnnotationValues(nestedAnnotation);
+            Object remapped = remapSingleValue(values.get(i));
+            if (remapped != null) {
+                values.set(i, remapped);
+                changed = true;
             }
         }
         return changed;
+    }
+
+    /**
+     * Remaps one annotation value. Returns the replacement, or {@code null}
+     * when the value was unchanged.
+     */
+    private Object remapSingleValue(Object value) {
+        if (value instanceof String string) {
+            String mapped = index.remapString(string);
+            return mapped.equals(string) ? null : mapped;
+        }
+        if (value instanceof org.objectweb.asm.Type type) {
+            // TinyRemapper leaves annotation Type values untouched; class
+            // targets like @Mixin(class_1799.class) must be remapped here.
+            String mapped = index.remapString(type.getDescriptor());
+            return mapped.equals(type.getDescriptor())
+                ? null
+                : org.objectweb.asm.Type.getType(mapped);
+        }
+        if (value instanceof List<?> nested) {
+            @SuppressWarnings("unchecked")
+            List<Object> nestedList = (List<Object>) nested;
+            List<Object> replacement = null;
+            for (int j = 0; j < nestedList.size(); j++) {
+                Object remapped = remapSingleValue(nestedList.get(j));
+                if (remapped != null) {
+                    if (replacement == null) {
+                        replacement = new ArrayList<>(nestedList);
+                    }
+                    replacement.set(j, remapped);
+                }
+            }
+            return replacement;
+        }
+        if (value instanceof AnnotationNode nestedAnnotation) {
+            return remapAnnotationValues(nestedAnnotation)
+                ? nestedAnnotation : null;
+        }
+        return null;
     }
 }
