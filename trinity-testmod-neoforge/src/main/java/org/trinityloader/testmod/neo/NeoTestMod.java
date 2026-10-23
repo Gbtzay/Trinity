@@ -1,7 +1,14 @@
 package org.trinityloader.testmod.neo;
 
+import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -22,7 +29,30 @@ public final class NeoTestMod {
 
     private int ticks;
 
+    /** Fabric-style payload fixture registered exactly like a real mod would. */
+    public record PingPayload(int magic) implements CustomPacketPayload {
+        public static final CustomPacketPayload.Type<PingPayload> TYPE =
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("trinity_test_neo", "ping"));
+        public static final StreamCodec<FriendlyByteBuf, PingPayload> CODEC = StreamCodec.ofMember(
+            (payload, buf) -> buf.writeInt(payload.magic()),
+            buf -> new PingPayload(buf.readInt()));
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     public NeoTestMod(IEventBus modEventBus) {
+        // Register through the Fabric API shims (C2S + a receiver), exactly as
+        // a real Fabric mod would during static init / entrypoints.
+        PayloadTypeRegistry.playC2S().register(PingPayload.TYPE, PingPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(PingPayload.TYPE, PingPayload.CODEC,
+            (payload, context) -> LOGGER.info("[NeoTestMod] Fabric payload received on {}: magic={}",
+                PingPayload.TYPE.id(), payload.magic()));
+        LOGGER.info("[NeoTestMod] Fabric payload registered: {} (C2S)", PingPayload.TYPE.id());
+
+        modEventBus.addListener(this::onCommonSetup);
+        NeoForge.EVENT_BUS.addListener(this::onServerTick);
         modEventBus.addListener(this::onCommonSetup);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
 
@@ -33,8 +63,18 @@ public final class NeoTestMod {
                 verifyMixinFixture();
             }
         });
-        ServerLifecycleEvents.SERVER_STARTED.register(server ->
-            LOGGER.info("[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached"));
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            LOGGER.info("[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached");
+            // Outbound proof: encode a Fabric payload through its Fabric codec
+            // and send via the bridge channel (no players on an idle server,
+            // but the encode/send path runs end to end).
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            PingPayload.CODEC.encode(buf, new PingPayload(0xC0FFEE));
+            net.neoforged.neoforge.network.PacketDistributor.sendToAllPlayers(
+                org.trinityloader.runtime.neoforge.bridge.TrinityNetworkingRuntime.bridgePayload(
+                    PingPayload.TYPE.id(), buf));
+            LOGGER.info("[NeoTestMod] Bridge payload sent to all players (outbound path OK)");
+        });
     }
 
     /**

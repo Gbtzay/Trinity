@@ -1,5 +1,6 @@
 package org.trinityloader.runtime.neoforge.bridge;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -13,23 +14,62 @@ import org.trinityloader.bridge.fabric.networking.NeoForgePayloadAdapter;
 import org.trinityloader.bridge.fabric.networking.NeoForgePayloadRegistration;
 
 /**
- * Opens NeoForge play channels for every channel registered on Trinity's
- * {@link FabricNetworkingBridge}. Incoming payloads are handed back to the
- * bridge, which decodes and dispatches to the Fabric-side handler.
+ * Bridges Fabric networking onto NeoForge:
+ *
+ * <ul>
+ *   <li>explicit bytes-level registrations from {@link FabricNetworkingBridge}
+ *       are forwarded to NeoForge's payload registrar as-is;</li>
+ *   <li>strong-typed Fabric registrations captured by the
+ *       {@code PayloadTypeRegistry} shim are routed through one universal
+ *       bridge channel ({@code trinity:bridge}) because Fabric mods register
+ *       payloads after NeoForge's registration window closes.</li>
+ * </ul>
  */
 public final class TrinityNetworkingRuntime {
+    /** Universal channel carrying every Fabric-API shim payload. */
+    public static final ResourceLocation BRIDGE_CHANNEL =
+        ResourceLocation.fromNamespaceAndPath("trinity", "bridge");
+    public static final CustomPacketPayload.Type<BridgePayload> BRIDGE_TYPE =
+        new CustomPacketPayload.Type<>(BRIDGE_CHANNEL);
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Trinity");
 
     private TrinityNetworkingRuntime() {}
 
+    /** Universal byte payload carrying the originating Fabric channel id. */
+    public record BridgePayload(ResourceLocation channelId, byte[] data)
+        implements CustomPacketPayload {
+
+        public static final StreamCodec<FriendlyByteBuf, BridgePayload> CODEC = StreamCodec.ofMember(
+            (payload, buf) -> {
+                buf.writeResourceLocation(payload.channelId());
+                buf.writeByteArray(payload.data());
+            },
+            buf -> new BridgePayload(buf.readResourceLocation(), buf.readByteArray()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return BRIDGE_TYPE;
+        }
+    }
+
+    /** Wraps an encoded Fabric payload into a bridge payload for the wire. */
+    public static BridgePayload bridgePayload(ResourceLocation channelId, FriendlyByteBuf encoded) {
+        byte[] bytes = new byte[encoded.readableBytes()];
+        encoded.getBytes(encoded.readerIndex(), bytes);
+        return new BridgePayload(channelId, bytes);
+    }
+
     public static void registerPayloadHandlers(RegisterPayloadHandlersEvent event, FabricNetworkingBridge bridge) {
         PayloadRegistrar registrar = event.registrar("trinity");
-        int registered = 0;
+        int forwarded = 0;
+
         for (NeoForgePayloadRegistration registration : new NeoForgePayloadAdapter(bridge).adapt()) {
             ResourceLocation channelId = ResourceLocation.parse(registration.channelId());
-            CustomPacketPayload.Type<TrinityPayload> type = new CustomPacketPayload.Type<>(channelId);
-            StreamCodec<FriendlyByteBuf, TrinityPayload> codec = TrinityPayload.codecOf(type);
+            CustomPacketPayload.Type<BridgePayload> type = new CustomPacketPayload.Type<>(channelId);
+            StreamCodec<FriendlyByteBuf, BridgePayload> codec = StreamCodec.ofMember(
+                (payload, buf) -> buf.writeByteArray(payload.data()),
+                buf -> new BridgePayload(channelId, buf.readByteArray()));
 
             switch (registration.direction()) {
                 case C2S -> registrar.playToServer(type, codec,
@@ -45,28 +85,28 @@ public final class TrinityNetworkingRuntime {
                         }
                     });
             }
-            registered++;
-        }
-        LOGGER.info("[Trinity] Registered {} Fabric payload channel(s) with NeoForge", registered);
-    }
-
-    /**
-     * Generic byte-array payload bound to one channel. The wire format is
-     * opaque bytes; the Fabric-side {@code PayloadCodec} re-decodes them.
-     */
-    public record TrinityPayload(ResourceLocation channelId, byte[] data)
-        implements CustomPacketPayload {
-
-        public static StreamCodec<FriendlyByteBuf, TrinityPayload> codecOf(
-            CustomPacketPayload.Type<TrinityPayload> type) {
-            return StreamCodec.ofMember(
-                (payload, buf) -> buf.writeByteArray(payload.data()),
-                buf -> new TrinityPayload(type.id(), buf.readByteArray()));
+            forwarded++;
         }
 
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return new Type<>(channelId);
-        }
+        // Universal bridge channel for Fabric-API shim traffic.
+        registrar.playBidirectional(BRIDGE_TYPE, BridgePayload.CODEC, (payload, context) -> {
+            byte[] data = payload.data();
+            if (context.flow().isServerbound()) {
+                net.minecraft.server.level.ServerPlayer player =
+                    context.player() instanceof net.minecraft.server.level.ServerPlayer sp ? sp : null;
+                net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.handleInbound(
+                    payload.channelId(), data,
+                    new net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.Context(player));
+            } else {
+                net.fabricmc.fabric.api.networking.v1.ClientPlayNetworking.handleInbound(
+                    payload.channelId(), data);
+            }
+        });
+
+        int shimmed = net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.c2sRegistrations().size()
+            + net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.s2cRegistrations().size();
+        LOGGER.info("[Trinity] Networking bridge registered: {} bytes-level registration(s) forwarded, "
+            + "bridge channel '{}' open ({} Fabric payload registration(s) routed through it)",
+            forwarded, BRIDGE_CHANNEL, shimmed);
     }
 }
