@@ -63,7 +63,9 @@ public class TrinityRemapEngine implements RemapCacheManager.RemapperAction {
                 .resolveMissing(true)
                 .build();
 
-        try (OutputConsumerPath outputConsumer = new OutputConsumerPath.Builder(output).build()) {
+        try (OutputConsumerPath outputConsumer = new OutputConsumerPath.Builder(output)
+                .assumeArchive(true)
+                .build()) {
             outputConsumer.addNonClassFiles(input, NonClassCopyMode.UNCHANGED, remapper);
             remapper.readInputs(input);
             remapper.apply(outputConsumer);

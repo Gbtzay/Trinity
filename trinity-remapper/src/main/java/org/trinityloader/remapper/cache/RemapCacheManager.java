@@ -63,7 +63,8 @@ public class RemapCacheManager {
             return targetJar;
         }
 
-        Path tempTarget = targetDir.resolve(targetJar.getFileName().toString() + ".tmp");
+        // Keep the .jar suffix: TinyRemapper decides archive vs. directory output by extension.
+        Path tempTarget = targetDir.resolve("." + targetJar.getFileName() + ".tmp.jar");
         remapperAction.remap(inputJar, tempTarget);
         Files.move(tempTarget, targetJar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 

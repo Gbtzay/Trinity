@@ -6,6 +6,7 @@ c	net/minecraft/class_1792	net/minecraft/world/item/Item
 c	net/minecraft/class_1799	net/minecraft/world/item/ItemStack
 	m	()I	method_7947	getCount
 	m	(I)V	method_7939	setCount
+	f	I	field_7799	count
 c	net/minecraft/class_1802	net/minecraft/world/item/Items
 c	net/minecraft/class_1297	net/minecraft/world/entity/Entity
 c	net/minecraft/class_1309	net/minecraft/world/entity/LivingEntity

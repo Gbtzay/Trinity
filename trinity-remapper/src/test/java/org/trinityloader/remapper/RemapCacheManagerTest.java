@@ -2,6 +2,8 @@ package org.trinityloader.remapper;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
 import org.trinityloader.common.model.ModMetadata;
 import org.trinityloader.common.model.ModType;
 import org.trinityloader.remapper.cache.CacheIndex;
@@ -13,6 +15,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.jar.JarOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -111,5 +116,33 @@ public class RemapCacheManagerTest {
 
         Path remapped = manager.getOrCreateRemappedJar(modJar, meta);
         assertThat(Files.exists(remapped)).isTrue();
+    }
+
+    @Test
+    void testDefaultEngineProducesArchiveFile(@TempDir Path tempDir) throws Exception {
+        Path cacheDir = tempDir.resolve("cache");
+        Path modJar = tempDir.resolve("archive-sample.jar");
+
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "demo/Sample", null, "java/lang/Object", null);
+        writer.visitEnd();
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(modJar))) {
+            out.putNextEntry(new JarEntry("demo/Sample.class"));
+            out.write(writer.toByteArray());
+            out.closeEntry();
+        }
+
+        ModMetadata meta = new ModMetadata(
+            "archive-sample", "ArchiveSample", "1.0", ModType.FABRIC, modJar, List.of(), List.of(), Map.of());
+        RemapCacheManager manager = new RemapCacheManager(cacheDir, "1.0.0", new TrinityRemapEngine());
+
+        Path remapped = manager.getOrCreateRemappedJar(modJar, meta);
+
+        assertThat(Files.isRegularFile(remapped))
+            .as("temporary output must remain a jar archive, not a directory")
+            .isTrue();
+        try (JarFile jar = new JarFile(remapped.toFile())) {
+            assertThat(jar.getEntry("demo/Sample.class")).isNotNull();
+        }
     }
 }

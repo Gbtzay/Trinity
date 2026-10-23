@@ -44,7 +44,10 @@ public class BuiltinMappingResolver {
         try (InputStream is = stream) {
             Path tempDir = Path.of(System.getProperty("java.io.tmpdir"), "trinity", "mappings");
             Files.createDirectories(tempDir);
-            Path target = tempDir.resolve(version + "-intermediary-to-mojmap.tiny");
+            // Size-suffixed name so updated embedded mappings are re-extracted
+            // instead of being shadowed by a stale temp file.
+            long resourceSize = is.available();
+            Path target = tempDir.resolve(version + "-" + resourceSize + "-intermediary-to-mojmap.tiny");
 
             Files.copy(is, target, StandardCopyOption.REPLACE_EXISTING);
             EXTRACTED_CACHE.put(version, target);
