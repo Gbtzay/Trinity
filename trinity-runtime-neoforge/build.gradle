@@ -80,6 +80,11 @@ tasks.register("trinityPrepareServerRun") {
             "sync-chunk-writes=false",
             "max-tick-time=-1"
         ].join("\n") + "\n"
+        // The raw fixture jar (Fabric metadata + entrypoint, un-remapped) and
+        // the remapped shadow jar (NeoForge mod form, mixin registered through
+        // its mods.toml) coexist: Trinity discovers and initializes the mod
+        // from the raw jar, while FML merges the shadow jar's mixin.
+        delete(file("${runDir}/mods/trinity-testmod-fabric-1.0.0-SNAPSHOT.jar"))
         copy {
             from(layout.buildDirectory.dir("test-mods"))
             from(layout.buildDirectory.dir("fixture-remapped")) {

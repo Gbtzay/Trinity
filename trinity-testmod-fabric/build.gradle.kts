@@ -17,6 +17,9 @@ val generateMixinClasses = tasks.register<JavaExec>("generateMixinClasses") {
     description = "Generates the intermediary mixin fixture class."
     val outDir = layout.buildDirectory.dir("generated/mixin-classes")
     outputs.dir(outDir)
+    // Regenerate whenever the generator source or its compile output changes;
+    // JavaExec's classpath input alone proved insufficient to trigger reruns.
+    inputs.files(sourceSets.main.get().java)
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("org.trinityloader.testmod.fixture.MixinFixtureGenerator")
     doFirst {
