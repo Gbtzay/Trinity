@@ -128,10 +128,12 @@ public final class TrinityMod {
     }
 
     private void onClientSetup(FMLClientSetupEvent event) {
+        LOGGER.info("[Trinity] P3_ENV_SETUP (client)");
         event.enqueueWork(this::runEnvironmentInit);
     }
 
     private void onDedicatedServerSetup(FMLDedicatedServerSetupEvent event) {
+        LOGGER.info("[Trinity] P3_ENV_SETUP (dedicated server)");
         event.enqueueWork(this::runEnvironmentInit);
     }
 
@@ -148,6 +150,11 @@ public final class TrinityMod {
         LOGGER.info("[Trinity] P4_LOAD_COMPLETE ("
             + bootstrapResult.mods().size() + " discovered mods, "
             + bootstrapResult.classpathJars().size() + " jars on Trinity classpath)");
+        if (FMLEnvironment.dist.isClient() && Boolean.getBoolean("trinity.clientSmoke")) {
+            // Loaded only in the client branch so the dedicated server never
+            // touches Minecraft client classes.
+            org.trinityloader.runtime.neoforge.bridge.ClientSmokeHook.exitAfterLoad();
+        }
     }
 
     private void onServerStarted(ServerStartedEvent event) {

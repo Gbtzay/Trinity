@@ -7,7 +7,8 @@
   "authors": ["Trinity Project"],
   "license": "MIT",
   "entrypoints": {
-    "main": ["org.trinityloader.testmod.fabric.FabricTestMod"]
+    "main": ["org.trinityloader.testmod.fabric.FabricTestMod"],
+    "client": ["org.trinityloader.testmod.fabric.FabricClientTestMod"]
   },
   "mixins": ["trinity-test-fabric.mixins.json"],
   "depends": {

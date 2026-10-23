@@ -15,6 +15,14 @@ neoForge {
             jvmArgument("-Dmixin.debug.verbose=true")
             jvmArgument("-Dmixin.debug.export=true")
         }
+        create("client") {
+            type = "client"
+            gameDirectory = file("run-client")
+            programArguments.add("--username")
+            programArguments.add("TrinityDev")
+            // Automated smoke: stop the client gracefully after load complete.
+            jvmArgument("-Dtrinity.clientSmoke=true")
+        }
     }
 
     mods {
@@ -44,7 +52,9 @@ def remapFixture = tasks.register("trinityRemapTestFixture", JavaExec) {
 
 // Trinity libraries must be visible to the game classloader in dev runs
 // (mirrors the installer's version-JSON libraries list for production).
-configurations.matching { it.name == "serverAdditionalRuntimeClasspath" }.configureEach {
+configurations.matching { it.name.endsWith("AdditionalRuntimeClasspath") }.configureEach {
+    // Trinity libraries must be visible to the game classloader in every run
+    // (server and client); MDG creates one configuration per run.
     project.dependencies.add(name, project(":trinity-kernel"))
     project.dependencies.add(name, project(":trinity-bridges:fabric-bridge"))
     project.dependencies.add(name, project(":trinity-doctor"))
@@ -157,4 +167,51 @@ tasks.register("trinityFatRuntimeMod", Jar) {
         exclude("META-INF/services/org.spongepowered.asm.service.IMixinService")
         exclude("fabric.mod.json")
     }
+}
+
+tasks.register("trinityPrepareClientRun") {
+    group = "trinity"
+    description = "Prepares run-client with the same mods as the server run."
+    dependsOn("trinityCopyTestMods", "trinityRemapTestFixture")
+    doLast {
+        def runDir = file("run-client")
+        runDir.mkdirs()
+        delete(file("${runDir}/mods/trinity-testmod-fabric-1.0.0-SNAPSHOT.jar"))
+        copy {
+            from(layout.buildDirectory.dir("test-mods"))
+            from(layout.buildDirectory.dir("fixture-remapped")) {
+                include("trinity-testmod-fabric-remapped.jar")
+            }
+            into(file("${runDir}/mods"))
+        }
+    }
+}
+
+tasks.register("trinityVerifyClientLog") {
+    group = "trinity"
+    description = "Asserts the client run shows Trinity's client-side acceptance trail."
+    mustRunAfter(tasks.matching { it.name == "runClient" })
+    doLast {
+        def logFile = file("run-client/logs/latest.log")
+        if (!logFile.exists()) {
+            throw new GradleException("Client log not found: ${logFile}")
+        }
+        def log = logFile.getText("UTF-8")
+        def required = [
+            "[Trinity] P3_ENV_SETUP (client)",
+            "[FabricTestMod] onInitializeClient reached",
+            "[Trinity] P4_LOAD_COMPLETE",
+            "[Trinity] Client smoke: stopping client after load complete"
+        ]
+        def missing = required.findAll { !log.contains(it) }
+        if (!missing.isEmpty()) {
+            throw new GradleException("Client smoke test FAILED, missing markers: ${missing}")
+        }
+        println "TRINITY CLIENT SMOKE TEST PASSED."
+    }
+}
+
+tasks.matching { it.name == "runClient" }.configureEach {
+    dependsOn("trinityPrepareClientRun")
+    finalizedBy("trinityVerifyClientLog")
 }
