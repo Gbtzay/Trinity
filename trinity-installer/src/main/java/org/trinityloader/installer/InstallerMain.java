@@ -34,7 +34,15 @@ public class InstallerMain {
         runCli(arguments);
     }
 
-    private static void runCli(List<String> args) throws Exception {
+    private static void runCli(List<String> mutableArgs) throws Exception {
+        List<String> args = new ArrayList<>(mutableArgs);
+        // Flags: --production <neoforgeProfileId> --runtime-mod <jar>
+        String baseProfile = flagValue(args, "--production");
+        String runtimeMod = flagValue(args, "--runtime-mod");
+        args = args.stream()
+            .filter(a -> !a.startsWith("--"))
+            .toList();
+
         Path dotMinecraft = !args.isEmpty() && !args.get(0).isBlank()
             ? Path.of(args.get(0))
             : MinecraftPathDetector.detectDefault();
@@ -48,8 +56,22 @@ public class InstallerMain {
         System.out.println("  Target .minecraft: " + dotMinecraft.toAbsolutePath());
         System.out.println("==================================================");
 
-        InstallerService.InstallResult result =
-            new InstallerService().install(dotMinecraft, trinityVersion, mcVersion);
+        InstallerService service = new InstallerService();
+        InstallerService.InstallResult result;
+        if (baseProfile != null) {
+            Path runtimeModJar = runtimeMod != null
+                ? Path.of(runtimeMod)
+                : null;
+            if (runtimeModJar == null) {
+                throw new IllegalArgumentException(
+                    "--production also requires --runtime-mod <trinity-runtime-all.jar>");
+            }
+            result = service.installProduction(dotMinecraft, trinityVersion, mcVersion,
+                new InstallerService.NeoForgeInstall(baseProfile, baseProfile), runtimeModJar);
+            System.out.println("[Trinity] Base profile: " + baseProfile);
+        } else {
+            result = service.install(dotMinecraft, trinityVersion, mcVersion);
+        }
 
         System.out.println("[Trinity] Deployed library: " + result.libraryJar().toAbsolutePath());
         System.out.println("[Trinity] Created launcher profile: " + result.profileJson().toAbsolutePath());
@@ -58,5 +80,18 @@ public class InstallerMain {
         System.out.println("in PCL2, HMCL, Prism Launcher, or the Official Launcher");
         System.out.println("as version: Trinity-" + mcVersion);
         System.out.println("==================================================");
+    }
+
+    /** Extracts {@code --flag value} pairs (consuming both tokens). */
+    private static String flagValue(List<String> args, String flag) {
+        for (int i = 0; i < args.size() - 1; i++) {
+            if (flag.equals(args.get(i))) {
+                String value = args.get(i + 1);
+                args.remove(i);
+                args.remove(i);
+                return value;
+            }
+        }
+        return null;
     }
 }

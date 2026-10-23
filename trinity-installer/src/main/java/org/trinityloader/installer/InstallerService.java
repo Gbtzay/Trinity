@@ -1,13 +1,20 @@
 package org.trinityloader.installer;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
 import java.util.Objects;
 
 /**
  * Shared installation workflow used by both the CLI and the graphical installer.
  */
 public final class InstallerService {
+
+    /** Deployment target identifiers detected on the machine. */
+    public record NeoForgeInstall(String profileId, String neoforgeVersion) {}
 
     public record InstallResult(
         Path dotMinecraft,
@@ -17,18 +24,84 @@ public final class InstallerService {
         Path profileJson
     ) {}
 
-    public InstallResult install(Path dotMinecraft, String trinityVersion, String minecraftVersion)
+    public InstallResult install(Path dotMinecraft, String trinityVersion, String mcVersion)
         throws IOException {
         Objects.requireNonNull(dotMinecraft, "dotMinecraft cannot be null");
         requireVersion(trinityVersion, "trinityVersion");
-        requireVersion(minecraftVersion, "minecraftVersion");
+        requireVersion(mcVersion, "minecraftVersion");
 
         Path targetDir = dotMinecraft.toAbsolutePath().normalize();
         Path libraryJar = LibraryDeployer.deployLibrary(targetDir, trinityVersion);
-        Path profileJson = new ProfileGenerator().generateProfile(targetDir, trinityVersion, minecraftVersion);
+        Path profileJson = new ProfileGenerator().generateProfile(targetDir, trinityVersion, mcVersion);
 
         return new InstallResult(
-            targetDir, trinityVersion, minecraftVersion, libraryJar, profileJson);
+            targetDir, trinityVersion, mcVersion, libraryJar, profileJson);
+    }
+
+    /**
+     * Production install: inherits from a detected NeoForge base profile and
+     * deploys the runtime mod jar into {@code mods/}.
+     */
+    public InstallResult installProduction(
+        Path dotMinecraft,
+        String trinityVersion,
+        String mcVersion,
+        NeoForgeInstall base,
+        Path runtimeModJarSource
+    ) throws IOException {
+        Objects.requireNonNull(dotMinecraft, "dotMinecraft cannot be null");
+        requireVersion(trinityVersion, "trinityVersion");
+        requireVersion(mcVersion, "minecraftVersion");
+        Objects.requireNonNull(base, "base cannot be null");
+        Objects.requireNonNull(runtimeModJarSource, "runtimeModJarSource cannot be null");
+        if (!Files.isRegularFile(runtimeModJarSource)) {
+            throw new IllegalArgumentException("Runtime mod jar not found: " + runtimeModJarSource);
+        }
+
+        Path targetDir = dotMinecraft.toAbsolutePath().normalize();
+
+        // 1. Trinity libraries on the version classpath.
+        Path libraryJar = LibraryDeployer.deployLibrary(targetDir, trinityVersion);
+
+        // 2. Runtime mod into mods/ so FML loads Trinity during construction.
+        Path modsDir = targetDir.resolve("mods");
+        Files.createDirectories(modsDir);
+        Path runtimeModJar = modsDir.resolve(runtimeModJarSource.getFileName().toString());
+        try (InputStream in = Files.newInputStream(runtimeModJarSource)) {
+            Files.copy(in, runtimeModJar, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        // 3. Profile inheriting from the NeoForge base.
+        ProfileGenerator.DeployedArtifacts artifacts = new ProfileGenerator().generateProductionProfile(
+            targetDir, trinityVersion, mcVersion, base.profileId(), runtimeModJar);
+
+        return new InstallResult(
+            targetDir, trinityVersion, mcVersion, libraryJar, artifacts.profileJson());
+    }
+
+    /**
+     * Detects installed NeoForge versions usable as base profiles, newest
+     * match for the given Minecraft version first.
+     */
+    public List<NeoForgeInstall> detectNeoForgeInstalls(Path dotMinecraft, String mcVersion)
+        throws IOException {
+        Objects.requireNonNull(dotMinecraft, "dotMinecraft cannot be null");
+        Path versionsDir = dotMinecraft.resolve("versions");
+        if (!Files.isDirectory(versionsDir)) {
+            return List.of();
+        }
+
+        String prefix = mcVersion + "-neoforge-";
+        java.util.ArrayList<NeoForgeInstall> found = new java.util.ArrayList<>();
+        try (var stream = Files.list(versionsDir)) {
+            stream.filter(Files::isDirectory)
+                .map(dir -> dir.getFileName().toString())
+                .filter(name -> name.startsWith(prefix))
+                .sorted(String::compareTo)
+                .forEach(name -> found.add(new NeoForgeInstall(
+                    name, name.substring(prefix.length()))));
+        }
+        return found;
     }
 
     private static void requireVersion(String value, String name) {

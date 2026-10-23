@@ -139,3 +139,20 @@ tasks.matching { it.name == "runServer" }.configureEach {
     dependsOn("trinityPrepareServerRun")
     finalizedBy("trinityVerifyServerLog")
 }
+
+// Production artifact: the runtime mod with all Trinity libraries merged into
+// one jar (shadow-style). Deployed into mods/ by the installer.
+tasks.register("trinityFatRuntimeMod", Jar) {
+    group = "trinity"
+    description = "Merges the runtime mod with all Trinity libraries for production installs."
+    archiveBaseName.set("trinity-runtime")
+    archiveClassifier.set("all")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(sourceSets.main.output)
+    from({ configurations.runtimeClasspath.filter { it.name.endsWith(".jar") }.collect { zipTree(it) } }) {
+        exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+        exclude("module-info.class")
+        exclude("META-INF/services/org.spongepowered.asm.service.IMixinService")
+        exclude("fabric.mod.json")
+    }
+}
