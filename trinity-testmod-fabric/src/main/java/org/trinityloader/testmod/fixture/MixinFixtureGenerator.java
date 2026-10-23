@@ -19,9 +19,10 @@ import java.nio.file.Path;
  *
  * <p>Constraints learned during the P2/P3 probes:
  * <ul>
- *   <li>the Fabric sponge-mixin fork reads mixin annotations with
- *       {@code Annotations.getInvisible} (CLASS retention): pass
- *       {@code visible=false};</li>
+ *   <li>retention differs per annotation in the Fabric fork: @Mixin is CLASS
+ *       (read via Annotations.getInvisible, pass visible=false) while
+ *       @Inject/@Shadow/@Unique are RUNTIME (read via getSingleVisible, pass
+ *       visible=true);</li>
  *   <li>class annotations must be visited before any member;</li>
  *   <li>the handler may branch, so use {@code ClassWriter.COMPUTE_FRAMES};</li>
  *   <li>the class version must stay within the host mixin environment's range
@@ -54,7 +55,7 @@ public final class MixinFixtureGenerator {
 
         // @Mixin(class_1799.class) -- Type-based target; MixinClassRemapper
         // remaps annotation Type values (TinyRemapper leaves them untouched).
-        AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
+        AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);  // CLASS retention
         AnnotationVisitor value = mixin.visitArray("value");
         value.visit(null, org.objectweb.asm.Type.getType("Lnet/minecraft/class_1799;"));
         value.visitEnd();
@@ -63,13 +64,13 @@ public final class MixinFixtureGenerator {
         // Shadow of ItemStack.count, written in intermediary form; proves the
         // member rename pass of MixinClassRemapper.
         FieldVisitor shadow = writer.visitField(Opcodes.ACC_PRIVATE, "field_7799", "I", null, null);
-        shadow.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", false).visitEnd();
+        shadow.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", true).visitEnd();
         shadow.visitEnd();
 
         // @Unique one-shot log flag (private static; Mixin forbids non-private statics).
         FieldVisitor flag = writer.visitField(
             Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, LOGGER_FIELD, "Z", null, null);
-        flag.visitAnnotation("Lorg/spongepowered/asm/mixin/Unique;", false).visitEnd();
+        flag.visitAnnotation("Lorg/spongepowered/asm/mixin/Unique;", true).visitEnd();
         flag.visitEnd();
 
         // @Inject(method = { "method_7947" }, at = { @At("HEAD") })
@@ -77,7 +78,7 @@ public final class MixinFixtureGenerator {
             "trinity$fixture$onGetCount",
             "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V", null, null);
         AnnotationVisitor inject = handler.visitAnnotation(
-            "Lorg/spongepowered/asm/mixin/injection/Inject;", false);
+            "Lorg/spongepowered/asm/mixin/injection/Inject;", true);  // RUNTIME retention
         AnnotationVisitor methods = inject.visitArray("method");
         methods.visit(null, "method_7947");
         methods.visitEnd();

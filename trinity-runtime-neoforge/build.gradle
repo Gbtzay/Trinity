@@ -120,6 +120,7 @@ tasks.register("trinityVerifyServerLog") {
             "[NeoTestMod] FMLCommonSetupEvent reached",
             "[NeoTestMod] Fabric ServerTickEvents.END_SERVER_TICK callback reached",
             "[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached",
+            "[TrinityMixin] ItemStackMixin injected into getCount",
             "[Trinity] Registered ",
             "[TrinityMixin] Mixin registration:",
             "[Trinity] P4_LOAD_COMPLETE",
