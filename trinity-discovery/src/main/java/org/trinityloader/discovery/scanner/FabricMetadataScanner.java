@@ -119,6 +119,10 @@ public class FabricMetadataScanner {
             }
         }
 
+        String accessWidener = json.has("accessWidener") && json.get("accessWidener").isJsonPrimitive()
+            ? json.get("accessWidener").getAsString()
+            : null;
+
         return new ModMetadata(
             id,
             name,
@@ -127,7 +131,8 @@ public class FabricMetadataScanner {
             sourceFile,
             Collections.unmodifiableList(entrypoints),
             Collections.unmodifiableList(mixinConfigs),
-            Collections.unmodifiableMap(dependencies)
+            Collections.unmodifiableMap(dependencies),
+            accessWidener
         );
     }
 
