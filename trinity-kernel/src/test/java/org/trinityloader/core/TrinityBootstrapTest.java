@@ -251,6 +251,24 @@ public class TrinityBootstrapTest {
     }
 
     @Test
+    void testParentClassLoaderIsPluggable(@TempDir Path gameDir) throws Exception {
+        Path modsDir = Files.createDirectories(gameDir.resolve("mods"));
+        createJar(
+            modsDir.resolve("parented.jar"),
+            List.of("fabric.mod.json"),
+            List.of(fabricJson("parented_mod", "1.0.0", "\"main\": []", "")));
+
+        ClassLoader customParent = new java.net.URLClassLoader(new java.net.URL[0],
+            getClass().getClassLoader());
+        TrinityBootstrap bootstrap = new TrinityBootstrap(gameDir, EnvType.CLIENT);
+        bootstrap.setParentClassLoader(customParent);
+
+        try (BootstrapResult result = bootstrap.prepare()) {
+            assertThat(result.classLoader().getParent()).isSameAs(customParent);
+        }
+    }
+
+    @Test
     void testClasspathFilterCanExcludeNonFabricMods(@TempDir Path gameDir) throws Exception {
         Path modsDir = Files.createDirectories(gameDir.resolve("mods"));
         createJar(

@@ -117,6 +117,8 @@ tasks.register("trinityVerifyServerLog") {
         def log = logFile.getText("UTF-8")
         def required = [
             "[FabricTestMod] onInitialize reached",
+            "[Trinity] P2_COMMON_INIT in registry phase",
+            "[NeoTestMod] Fabric content lookup -> PRESENT",
             "[NeoTestMod] FMLCommonSetupEvent reached",
             "[NeoTestMod] Fabric ServerTickEvents.END_SERVER_TICK callback reached",
             "[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached",

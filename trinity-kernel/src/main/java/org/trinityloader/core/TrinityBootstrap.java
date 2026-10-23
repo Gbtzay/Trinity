@@ -49,6 +49,18 @@ public final class TrinityBootstrap {
     private final AccessWidenerProcessor accessWidenerProcessor = new AccessWidenerProcessor();
     private final List<RuntimeAdapter> runtimeAdapters = new ArrayList<>();
     private Predicate<ModMetadata> classpathFilter = mod -> true;
+    private ClassLoader parentClassLoader = TrinityBootstrap.class.getClassLoader();
+
+    /**
+     * Parent for Trinity's game class loader. When Trinity runs as a mod, this
+     * must be the host runtime's game classloader (e.g. FML's TRANSFORMER
+     * layer) so mod classes can reference Minecraft classes; the default (the
+     * bootstrap layer hosting the Trinity libraries) cannot see them.
+     */
+    public void setParentClassLoader(ClassLoader parentClassLoader) {
+        this.parentClassLoader = Objects.requireNonNull(parentClassLoader,
+            "parentClassLoader must not be null");
+    }
 
     /** Restricts which resolved mods are added to Trinity's own class loader. */
     public void setClasspathFilter(Predicate<ModMetadata> classpathFilter) {
@@ -111,8 +123,7 @@ public final class TrinityBootstrap {
         List<ModMetadata> resolved =
             new DependencyResolver(trinityVersion, minecraftVersion).resolve(rawMods);
 
-        TrinityClassLoader classLoader =
-            new TrinityClassLoader(new URL[0], TrinityBootstrap.class.getClassLoader());
+        TrinityClassLoader classLoader = new TrinityClassLoader(new URL[0], parentClassLoader);
         RemapCacheManager remapCache = new RemapCacheManager(cacheDir, trinityVersion);
         TrinityRemapEngine remapEngine = new TrinityRemapEngine();
         List<Path> classpathJars = new ArrayList<>();

@@ -12,8 +12,12 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -80,8 +84,10 @@ public final class NeoTestMod {
         LOGGER.info("[NeoTestMod] Fabric payload registered: {} (C2S)", PingPayload.TYPE.id());
 
         modEventBus.addListener(this::onCommonSetup);
+        modEventBus.addListener(this::onRegisterEvent);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         modEventBus.addListener(this::onCommonSetup);
+        modEventBus.addListener(this::onRegisterEvent);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
 
         // Exercise Trinity's Fabric API shims exactly like a Fabric mod would.
@@ -93,9 +99,15 @@ public final class NeoTestMod {
         });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             LOGGER.info("[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached");
-            Item present = BuiltInRegistries.ITEM.get(SPIKE_ITEM_ID);
+            Item spikePresent = BuiltInRegistries.ITEM.get(SPIKE_ITEM_ID);
             LOGGER.info("[RegistrySpike] P1 item lookup at SERVER_STARTED -> {}",
-                present != null ? "PRESENT (" + present + ")" : "ABSENT");
+                spikePresent == net.minecraft.world.item.Items.AIR ? "ABSENT (air)" : "PRESENT");
+            // Content-bridge acceptance: the Fabric mod registered its item
+            // through Trinity during the RegisterEvent window.
+            Item fabricItem = BuiltInRegistries.ITEM.get(
+                ResourceLocation.fromNamespaceAndPath("trinity_test_fabric", "content_item"));
+            LOGGER.info("[NeoTestMod] Fabric content lookup -> {}",
+                fabricItem == net.minecraft.world.item.Items.AIR ? "ABSENT" : "PRESENT (" + fabricItem + ")");
             // Outbound proof: encode a Fabric payload through its Fabric codec
             // and send via the bridge channel (no players on an idle server,
             // but the encode/send path runs end to end).
@@ -137,6 +149,48 @@ public final class NeoTestMod {
         } catch (ReflectiveOperationException e) {
             LOGGER.warn("[NeoTestMod] Mixin fixture check failed: {}", e.toString());
         }
+    }
+
+    /**
+     * Registry-timing spike v2: the RegisterEvent dispatch window (after mod
+     * construction, before common setup) is the one phase NeoForge's own mods
+     * write registries in. Probes whether direct Registry.register works there,
+     * both into the dispatching registry (ITEM) and across registries (BLOCK,
+     * SOUND_EVENT). If all succeed, Trinity can simply move Fabric common init
+     * into this window instead of an early-loading service.
+     */
+    private boolean registerSpikeDone = false;
+
+    private void onRegisterEvent(RegisterEvent event) {
+        if (registerSpikeDone || event.getRegistryKey() != net.minecraft.core.registries.Registries.ITEM) {
+            return;
+        }
+        registerSpikeDone = true;
+        String item, block, sound;
+        try {
+            Registry.register(BuiltInRegistries.ITEM, SPIKE_ITEM_ID, new Item(new Item.Properties()));
+            item = "SUCCESS";
+        } catch (Throwable t) {
+            item = "FAILED: " + t;
+        }
+        try {
+            Registry.register(BuiltInRegistries.BLOCK,
+                ResourceLocation.fromNamespaceAndPath("trinity_test_neo", "spike_block"),
+                new Block(BlockBehaviour.Properties.of()));
+            block = "SUCCESS";
+        } catch (Throwable t) {
+            block = "FAILED: " + t;
+        }
+        try {
+            Registry.register(BuiltInRegistries.SOUND_EVENT,
+                ResourceLocation.fromNamespaceAndPath("trinity_test_neo", "spike_sound"),
+                SoundEvent.createVariableRangeEvent(
+                    ResourceLocation.fromNamespaceAndPath("trinity_test_neo", "spike_sound")));
+            sound = "SUCCESS";
+        } catch (Throwable t) {
+            sound = "FAILED: " + t;
+        }
+        LOGGER.info("[RegistrySpike] RegisterEvent(ITEM): item={}, block={}, sound={}", item, block, sound);
     }
 
     private void onCommonSetup(FMLCommonSetupEvent event) {

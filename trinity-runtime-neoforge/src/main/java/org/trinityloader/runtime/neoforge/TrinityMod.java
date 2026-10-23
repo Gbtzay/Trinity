@@ -13,6 +13,7 @@ import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.trinityloader.bridge.fabric.networking.FabricNetworkingBridge;
@@ -44,6 +45,7 @@ public final class TrinityMod {
 
     private final EnvType envType;
     private final TrinityBootstrap bootstrap;
+    private volatile boolean fabricCommonInitialized = false;
     private final FabricNetworkingBridge networkingBridge;
     private BootstrapResult bootstrapResult;
 
@@ -55,6 +57,7 @@ public final class TrinityMod {
         LOGGER.info("  Environment: {}", envType);
         LOGGER.info("==================================================");
 
+        modEventBus.addListener(this::onRegisterEvent);
         modEventBus.addListener(this::onCommonSetup);
         modEventBus.addListener(this::onClientSetup);
         modEventBus.addListener(this::onDedicatedServerSetup);
@@ -78,6 +81,10 @@ public final class TrinityMod {
             TrinityBootstrap.DEFAULT_MINECRAFT_VERSION);
         // NeoForge/FML already owns non-Fabric mod jars; never reload them here.
         this.bootstrap.setClasspathFilter(mod -> mod.type() == ModType.FABRIC);
+        // Fabric mods reference Minecraft classes: parent Trinity's class
+        // loader on the TRANSFORMER loader this mod runs in, not the bootstrap
+        // layer that hosts the Trinity libraries.
+        this.bootstrap.setParentClassLoader(TrinityMod.class.getClassLoader());
 
         try {
             this.bootstrapResult = bootstrap.prepare();
@@ -90,8 +97,26 @@ public final class TrinityMod {
         FabricMixinRegistrar.register(bootstrapResult);
     }
 
+    /**
+     * Content-registry bridge: the RegisterEvent dispatch window is the only
+     * phase where NeoForge registries are writable (spike-verified: item, block
+     * and sound_event all accept direct writes there, even cross-registry).
+     * Fabric mods call Registry.register directly from onInitialize, so Fabric
+     * common init must run inside this window - moving it here from common
+     * setup makes Fabric content mods work without any bytecode interception.
+     */
+    private void onRegisterEvent(RegisterEvent event) {
+        if (fabricCommonInitialized) {
+            return;
+        }
+        fabricCommonInitialized = true;
+        LOGGER.info("[Trinity] P2_COMMON_INIT in registry phase (RegisterEvent: {})",
+            event.getRegistryKey().location());
+        runCommonInit();
+    }
+
     private void onCommonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(this::runCommonInit);
+        LOGGER.info("[Trinity] FMLCommonSetupEvent reached (Fabric init already done in registry phase)");
     }
 
     private void runCommonInit() {

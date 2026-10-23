@@ -1,10 +1,18 @@
 plugins {
     `java-library`
+    id("net.neoforged.moddev") version "2.0.148"
+}
+
+// MDG is applied solely for the Minecraft compile classpath: the content
+// entrypoint references Mojang-mapped classes. The jar itself stays a plain
+// Fabric mod (fabric.mod.json, no mods.toml) - FML skips it, Trinity loads it.
+neoForge {
+    version = "21.1.264"
 }
 
 dependencies {
     implementation(project(":trinity-bridges:fabric-bridge"))
-    compileOnly("org.slf4j:slf4j-api:2.0.16")
+    compileOnly("org.slf4j:slf4j-api:2.0.9")
     // Only used by the build-time MixinFixtureGenerator (never by mod classes).
     implementation("org.ow2.asm:asm:9.7.1")
 }
