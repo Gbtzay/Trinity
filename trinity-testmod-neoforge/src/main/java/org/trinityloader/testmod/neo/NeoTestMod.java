@@ -8,7 +8,10 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -42,6 +45,31 @@ public final class NeoTestMod {
         }
     }
 
+    // Registry-timing spike (conclusion): NeoForge 21.1 freezes all registries
+    // BEFORE mod construction, so direct Registry.register from Fabric mods
+    // fails at BOTH P1 (mod construction) and P2 (common setup) with
+    // "Registry is already frozen". Content bridging therefore requires
+    // Trinity to participate in the registration phase itself (early-loading
+    // entry, e.g. ITransformationService) plus remap-stage bytecode
+    // interception of Registry.register calls into a deferred collector.
+    // Kept here as a live regression probe for that future work.
+    private static final ResourceLocation SPIKE_ITEM_ID =
+        ResourceLocation.fromNamespaceAndPath("trinity_test_neo", "spike_item");
+    private static final String SPIKE_OUTCOME_P1;
+
+    static {
+        String outcome;
+        try {
+            Item spikeItem = new Item(new Item.Properties());
+            Registry.register(BuiltInRegistries.ITEM, SPIKE_ITEM_ID, spikeItem);
+            outcome = "SUCCESS";
+        } catch (Throwable t) {
+            outcome = "FAILED: " + t;
+        }
+        SPIKE_OUTCOME_P1 = outcome;
+        LOGGER.info("[RegistrySpike] P1 (mod construction) direct Registry.register -> {}", outcome);
+    }
+
     public NeoTestMod(IEventBus modEventBus) {
         // Register through the Fabric API shims (C2S + a receiver), exactly as
         // a real Fabric mod would during static init / entrypoints.
@@ -65,6 +93,9 @@ public final class NeoTestMod {
         });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             LOGGER.info("[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached");
+            Item present = BuiltInRegistries.ITEM.get(SPIKE_ITEM_ID);
+            LOGGER.info("[RegistrySpike] P1 item lookup at SERVER_STARTED -> {}",
+                present != null ? "PRESENT (" + present + ")" : "ABSENT");
             // Outbound proof: encode a Fabric payload through its Fabric codec
             // and send via the bridge channel (no players on an idle server,
             // but the encode/send path runs end to end).
@@ -109,8 +140,19 @@ public final class NeoTestMod {
     }
 
     private void onCommonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(() ->
-            LOGGER.info("[NeoTestMod] FMLCommonSetupEvent reached (NeoForge mod bus P2)"));
+        event.enqueueWork(() -> {
+            LOGGER.info("[NeoTestMod] FMLCommonSetupEvent reached (NeoForge mod bus P2)");
+            // Registry-timing spike (P2): the exact timing Fabric onInitialize
+            // gets through Trinity today.
+            try {
+                Item duplicate = new Item(new Item.Properties());
+                Registry.register(BuiltInRegistries.ITEM,
+                    ResourceLocation.fromNamespaceAndPath("trinity_test_neo", "spike_item_p2"), duplicate);
+                LOGGER.info("[RegistrySpike] P2 (common setup) direct Registry.register -> SUCCESS");
+            } catch (Throwable t) {
+                LOGGER.info("[RegistrySpike] P2 (common setup) direct Registry.register -> FAILED: {}", t.toString());
+            }
+        });
     }
 
     private void onServerTick(ServerTickEvent.Post event) {
