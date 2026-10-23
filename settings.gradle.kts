@@ -1,3 +1,7 @@
+plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
 rootProject.name = "trinity"
 
 include(
@@ -9,5 +13,8 @@ include(
     "trinity-bridges:fabric-bridge",
     "trinity-bridges:forge-shim",
     "trinity-doctor",
-    "trinity-installer"
+    "trinity-installer",
+    "trinity-runtime-neoforge",
+    "trinity-testmod-fabric",
+    "trinity-testmod-neoforge"
 )

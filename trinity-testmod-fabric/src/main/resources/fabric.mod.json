@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "trinity_test_fabric",
+  "version": "1.0.0",
+  "name": "Trinity Fabric Test Mod",
+  "description": "Fixture mod verifying Fabric entrypoints and mixins through Trinity.",
+  "authors": ["Trinity Project"],
+  "license": "MIT",
+  "entrypoints": {
+    "main": ["org.trinityloader.testmod.fabric.FabricTestMod"]
+  },
+  "mixins": ["trinity-test-fabric.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.1"
+  }
+}

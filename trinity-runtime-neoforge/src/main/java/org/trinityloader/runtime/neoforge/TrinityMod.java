@@ -1,0 +1,132 @@
+package org.trinityloader.runtime.neoforge;
+
+import net.fabricmc.api.EnvType;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.event.lifecycle.FMLDedicatedServerSetupEvent;
+import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.trinityloader.bridge.fabric.networking.FabricNetworkingBridge;
+import org.trinityloader.common.model.ModType;
+import org.trinityloader.core.BootstrapResult;
+import org.trinityloader.core.TrinityBootstrap;
+import org.trinityloader.core.TrinityPhase;
+import org.trinityloader.runtime.neoforge.bridge.FabricMixinRegistrar;
+import org.trinityloader.runtime.neoforge.bridge.NeoForgeEventBridge;
+import org.trinityloader.runtime.neoforge.bridge.TrinityNetworkingRuntime;
+
+/**
+ * NeoForge entrypoint for Trinity. FML constructs this class during mod
+ * construction; Trinity's own pipeline (discovery, remapping, class loading) is
+ * prepared here, while the Fabric lifecycle is driven by FML's mod-bus events:
+ *
+ * <pre>
+ * P0/P1  mod construction       (this constructor -> TrinityBootstrap.prepare)
+ * P2     FMLCommonSetupEvent    -> Fabric ModInitializer.onInitialize
+ * P3     FMLClient/DedicatedServerSetupEvent -> environment initializers
+ * P4     FMLLoadCompleteEvent   -> load complete
+ * P5     ServerStartedEvent     -> game ready
+ * </pre>
+ */
+@Mod(TrinityMod.MOD_ID)
+public final class TrinityMod {
+    public static final String MOD_ID = "trinity";
+    private static final Logger LOGGER = LoggerFactory.getLogger("Trinity");
+
+    private final EnvType envType;
+    private final TrinityBootstrap bootstrap;
+    private final FabricNetworkingBridge networkingBridge;
+    private BootstrapResult bootstrapResult;
+
+    public TrinityMod(IEventBus modEventBus, ModContainer modContainer) {
+        this.envType = FMLEnvironment.dist.isClient() ? EnvType.CLIENT : EnvType.SERVER;
+
+        LOGGER.info("==================================================");
+        LOGGER.info("  Trinity Unified Mod Loader (NeoForge runtime)   ");
+        LOGGER.info("  Environment: {}", envType);
+        LOGGER.info("==================================================");
+
+        modEventBus.addListener(this::onCommonSetup);
+        modEventBus.addListener(this::onClientSetup);
+        modEventBus.addListener(this::onDedicatedServerSetup);
+        modEventBus.addListener(this::onLoadComplete);
+        NeoForge.EVENT_BUS.addListener(this::onServerStarted);
+
+        // M3: expose Fabric payload channels on NeoForge's native registrar.
+        this.networkingBridge = new FabricNetworkingBridge((channel, direction, payload) -> {
+            // Outbound Fabric sends are routed by the runtime networking layer (M3 follow-up).
+        });
+        modEventBus.addListener((RegisterPayloadHandlersEvent event) ->
+            TrinityNetworkingRuntime.registerPayloadHandlers(event, networkingBridge));
+
+        // M3: forward NeoForge game events into the Fabric callback shims.
+        NeoForgeEventBridge.registerAll();
+
+        this.bootstrap = new TrinityBootstrap(
+            FMLPaths.GAMEDIR.get(),
+            envType,
+            TrinityBootstrap.DEFAULT_TRINITY_VERSION,
+            TrinityBootstrap.DEFAULT_MINECRAFT_VERSION);
+        // NeoForge/FML already owns non-Fabric mod jars; never reload them here.
+        this.bootstrap.setClasspathFilter(mod -> mod.type() == ModType.FABRIC);
+
+        try {
+            this.bootstrapResult = bootstrap.prepare();
+        } catch (Exception e) {
+            LOGGER.error("[Trinity] Bootstrap failed: {}", e.getMessage(), e);
+            throw new IllegalStateException("Trinity bootstrap failed", e);
+        }
+
+        // M4: register remapped Fabric mixin configs before MC classes transform.
+        FabricMixinRegistrar.register(bootstrapResult);
+    }
+
+    private void onCommonSetup(FMLCommonSetupEvent event) {
+        event.enqueueWork(this::runCommonInit);
+    }
+
+    private void runCommonInit() {
+        try {
+            bootstrap.runCommonInit(bootstrapResult);
+        } catch (Exception e) {
+            LOGGER.error("[Trinity] Common initialization failed: {}", e.getMessage(), e);
+        }
+    }
+
+    private void onClientSetup(FMLClientSetupEvent event) {
+        event.enqueueWork(this::runEnvironmentInit);
+    }
+
+    private void onDedicatedServerSetup(FMLDedicatedServerSetupEvent event) {
+        event.enqueueWork(this::runEnvironmentInit);
+    }
+
+    private void runEnvironmentInit() {
+        try {
+            bootstrap.runEnvironmentInit(bootstrapResult);
+        } catch (Exception e) {
+            LOGGER.error("[Trinity] Environment initialization failed: {}", e.getMessage(), e);
+        }
+    }
+
+    private void onLoadComplete(FMLLoadCompleteEvent event) {
+        bootstrapResult.lifecycle().fire(TrinityPhase.P4_LOAD_COMPLETE, bootstrapResult.context());
+        LOGGER.info("[Trinity] P4_LOAD_COMPLETE ("
+            + bootstrapResult.mods().size() + " discovered mods, "
+            + bootstrapResult.classpathJars().size() + " jars on Trinity classpath)");
+    }
+
+    private void onServerStarted(ServerStartedEvent event) {
+        bootstrapResult.lifecycle().fire(TrinityPhase.P5_GAME_READY, bootstrapResult.context());
+        LOGGER.info("[Trinity] P5_GAME_READY");
+    }
+}

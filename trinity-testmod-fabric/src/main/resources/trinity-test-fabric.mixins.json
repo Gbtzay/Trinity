@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.example.mod.mixin",
+  "mixins": ["ItemStackMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

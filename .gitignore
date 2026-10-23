@@ -6,3 +6,6 @@ out/
 *.iml
 .vscode/
 .DS_Store
+run-server/
+trinity-runtime-neoforge/run-server/
+.mixin.out/

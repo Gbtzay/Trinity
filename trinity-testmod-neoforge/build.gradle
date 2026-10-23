@@ -1,0 +1,26 @@
+plugins {
+    id("java-library")
+    id("net.neoforged.moddev") version "2.0.148"
+}
+
+neoForge {
+    version = "21.1.264"
+
+    mods {
+        create("trinity_test_neo") {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+// Compile against Trinity's Fabric API shims to exercise them like a Fabric mod.
+dependencies {
+    compileOnly(project(":trinity-runtime-neoforge"))
+}
+
+// Register the control mixin config via the classic manifest attribute.
+tasks.jar {
+    manifest {
+        attributes["MixinConfigs"] = "trinity-test-neo.mixins.json"
+    }
+}

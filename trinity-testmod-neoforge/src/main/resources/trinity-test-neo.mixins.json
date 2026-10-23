@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.trinityloader.testmod.neo.mixin",
+  "mixins": ["ItemStackCountMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

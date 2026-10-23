@@ -1,0 +1,135 @@
+plugins {
+    id("java-library")
+    id("net.neoforged.moddev") version "2.0.148"
+}
+
+neoForge {
+    version = "21.1.264"
+
+    runs {
+        create("server") {
+            type = "server"
+            gameDirectory = file("run-server")
+            programArguments.add("--nogui")
+            jvmArgument("-Xlog:class+load=info:file=/tmp/trinity-classload.log")
+            jvmArgument("-Dmixin.debug.verbose=true")
+            jvmArgument("-Dmixin.debug.export=true")
+        }
+    }
+
+    mods {
+        create("trinity") {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+// P2 mixin probe: remap the intermediary Fabric fixture jar through Trinity's
+// own pipeline; the remapped artifact goes on the game classpath so FML's
+// mixin engine can resolve the config and mixin class.
+def remapFixture = tasks.register("trinityRemapTestFixture", JavaExec) {
+    group = "trinity"
+    description = "Remaps the intermediary Fabric fixture jar with Trinity's remap pipeline."
+    dependsOn(":trinity-testmod-fabric:jar")
+    def fixtureJar = project(":trinity-testmod-fabric").tasks.named("jar").flatMap { it.archiveFile }
+    def remappedJar = layout.buildDirectory.file("fixture-remapped/trinity-testmod-fabric-remapped.jar")
+    inputs.file(fixtureJar)
+    outputs.file(remappedJar)
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = "org.trinityloader.runtime.neoforge.tools.TestFixtureRemapper"
+    doFirst {
+        args(fixtureJar.get().asFile.absolutePath, remappedJar.get().asFile.absolutePath)
+    }
+}
+
+// Trinity libraries must be visible to the game classloader in dev runs
+// (mirrors the installer's version-JSON libraries list for production).
+configurations.matching { it.name == "serverAdditionalRuntimeClasspath" }.configureEach {
+    project.dependencies.add(name, project(":trinity-kernel"))
+    project.dependencies.add(name, project(":trinity-bridges:fabric-bridge"))
+    project.dependencies.add(name, project(":trinity-doctor"))
+}
+
+dependencies {
+    implementation(project(":trinity-common"))
+    implementation(project(":trinity-discovery"))
+    implementation(project(":trinity-remapper"))
+    implementation(project(":trinity-kernel"))
+    implementation(project(":trinity-bridges:fabric-bridge"))
+    implementation(project(":trinity-doctor"))
+
+    // Mixin API is provided at runtime by ModLauncher (sponge-mixin).
+    compileOnly("org.spongepowered:mixin:0.8.7")
+}
+
+// Server smoke-test scaffolding: EULA, offline mode, and test mod jars.
+tasks.register("trinityPrepareServerRun") {
+    group = "trinity"
+    description = "Prepares run-server with EULA, server.properties and test mods."
+    dependsOn("trinityCopyTestMods", "trinityRemapTestFixture")
+    doLast {
+        def runDir = file("run-server")
+        runDir.mkdirs()
+
+        file("${runDir}/eula.txt").text = "eula=true\n"
+        file("${runDir}/server.properties").text = [
+            "online-mode=false",
+            "spawn-protection=0",
+            "view-distance=4",
+            "simulation-distance=4",
+            "sync-chunk-writes=false",
+            "max-tick-time=-1"
+        ].join("\n") + "\n"
+        copy {
+            from(layout.buildDirectory.dir("test-mods"))
+            from(layout.buildDirectory.dir("fixture-remapped")) {
+                include("trinity-testmod-fabric-remapped.jar")
+            }
+            into(file("${runDir}/mods"))
+        }
+    }
+}
+
+tasks.register("trinityCopyTestMods", Copy) {
+    group = "trinity"
+    description = "Collects built test mod jars into build/test-mods."
+    dependsOn(":trinity-testmod-fabric:jar", ":trinity-testmod-neoforge:jar")
+    from(project(":trinity-testmod-fabric").layout.buildDirectory.dir("libs"))
+    from(project(":trinity-testmod-neoforge").layout.buildDirectory.dir("libs"))
+    include("**/trinity-testmod-*.jar")
+    into(layout.buildDirectory.dir("test-mods"))
+}
+
+tasks.register("trinityVerifyServerLog") {
+    group = "trinity"
+    description = "Asserts the last server run shows the full Trinity acceptance trail."
+    mustRunAfter(tasks.matching { it.name == "runServer" })
+    doLast {
+        def logFile = file("run-server/logs/latest.log")
+        if (!logFile.exists()) {
+            throw new GradleException("Server log not found: ${logFile}")
+        }
+        def log = logFile.getText("UTF-8")
+        def required = [
+            "[FabricTestMod] onInitialize reached",
+            "[NeoTestMod] FMLCommonSetupEvent reached",
+            "[NeoTestMod] Fabric ServerTickEvents.END_SERVER_TICK callback reached",
+            "[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached",
+            "[Trinity] Registered ",
+            "[TrinityMixin] Mixin registration:",
+            "[Trinity] P4_LOAD_COMPLETE",
+            "Done (",
+            "[Trinity] P5_GAME_READY"
+        ]
+        def missing = required.findAll { !log.contains(it) }
+        if (!missing.isEmpty()) {
+            throw new GradleException("Server smoke test FAILED, missing markers: ${missing}")
+        }
+        println "TRINITY SMOKE TEST PASSED: dedicated server started with Fabric + NeoForge test mods."
+    }
+}
+
+tasks.matching { it.name == "runServer" }.configureEach {
+    dependsOn("trinityPrepareServerRun")
+    finalizedBy("trinityVerifyServerLog")
+}
