@@ -17,9 +17,32 @@ import org.spongepowered.asm.util.ReEntranceLock;
 import java.io.InputStream;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Objects;
 
+/**
+ * Trinity's {@link IMixinService}. Suitable for standalone launches where
+ * Trinity owns the whole class loading pipeline; on NeoForge, FML's own mixin
+ * service remains authoritative and Trinity only registers additional
+ * configurations via {@code Mixins.addConfiguration}.
+ *
+ * <p>Discovered through {@code META-INF/services/org.spongepowered.asm.service.IMixinService}
+ * or forced with {@code -Dmixin.service=org.trinityloader.mixin.service.TrinityMixinService}.</p>
+ */
 public class TrinityMixinService implements IMixinService {
     private final ReEntranceLock lock = new ReEntranceLock(1);
+    private final TrinityClassInfrastructure infrastructure;
+
+    public TrinityMixinService() {
+        this(new TrinityClassInfrastructure(TrinityMixinService.class.getClassLoader()));
+    }
+
+    public TrinityMixinService(TrinityClassInfrastructure infrastructure) {
+        this.infrastructure = Objects.requireNonNull(infrastructure, "infrastructure must not be null");
+    }
+
+    public TrinityClassInfrastructure getInfrastructure() {
+        return infrastructure;
+    }
 
     @Override
     public String getName() {
@@ -78,22 +101,22 @@ public class TrinityMixinService implements IMixinService {
 
     @Override
     public IClassProvider getClassProvider() {
-        return null;
+        return infrastructure.classProvider();
     }
 
     @Override
     public IClassBytecodeProvider getBytecodeProvider() {
-        return null;
+        return infrastructure.bytecodeProvider();
     }
 
     @Override
     public ITransformerProvider getTransformerProvider() {
-        return null;
+        return infrastructure.transformerProvider();
     }
 
     @Override
     public IClassTracker getClassTracker() {
-        return null;
+        return infrastructure.classTracker();
     }
 
     @Override
@@ -118,6 +141,6 @@ public class TrinityMixinService implements IMixinService {
 
     @Override
     public InputStream getResourceAsStream(String name) {
-        return getClass().getClassLoader().getResourceAsStream(name);
+        return infrastructure.getClassLoader().getResourceAsStream(name);
     }
 }
