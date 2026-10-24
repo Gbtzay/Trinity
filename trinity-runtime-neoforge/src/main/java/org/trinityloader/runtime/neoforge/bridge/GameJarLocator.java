@@ -87,7 +87,9 @@ public final class GameJarLocator {
                 return Path.of(url.toURI());
             }
             if ("union".equals(protocol)) {
-                // union:/<real-path>!/ or union:/<real-path>%23<id>!/
+                // union:/<real-path>%23<memberIndex>!/ or union:/<real-path>!/
+                // The %23NNN suffix is ModLauncher's union member numbering,
+                // NOT an encoded '#' in the file name - strip it.
                 String text = url.toString();
                 int scheme = text.indexOf(":/");
                 String rest = text.substring(scheme + 2);
@@ -95,8 +97,18 @@ public final class GameJarLocator {
                 if (bang >= 0) {
                     rest = rest.substring(0, bang);
                 }
-                rest = rest.replace("%23", "#");
-                return Path.of(rest);
+                java.util.regex.Matcher memberIndex =
+                    java.util.regex.Pattern.compile("%23\\d+$").matcher(rest);
+                if (memberIndex.find()) {
+                    rest = rest.substring(0, memberIndex.start());
+                }
+                Path candidate = Path.of(rest);
+                if (Files.isRegularFile(candidate)) {
+                    return candidate;
+                }
+                // Fallback for a genuinely encoded '#' in the path.
+                Path decoded = Path.of(rest.replace("%23", "#"));
+                return Files.isRegularFile(decoded) ? decoded : null;
             }
         } catch (Exception ignored) {
             // Unsupported shape; caller skips this source.

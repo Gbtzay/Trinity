@@ -115,9 +115,12 @@ public final class TrinityMod {
         // layer that hosts the Trinity libraries.
         this.bootstrap.setParentClassLoader(TrinityMod.class.getClassLoader());
         // The remapper needs the game jar materialized to apply member
-        // mappings (class-name-only references are not enough).
+        // mappings (class-name-only references are not enough). In dev the
+        // explicit sysprop jars are prebuilt; in production the located
+        // Mojmap game jar is remapped to intermediary on first launch.
         this.bootstrap.setRemapClasspathJars(
-            org.trinityloader.runtime.neoforge.bridge.GameJarLocator.locate());
+            org.trinityloader.runtime.neoforge.bridge.IntermediaryClasspathProvider.provide(
+                net.neoforged.fml.loading.FMLPaths.GAMEDIR.get().resolve(".trinity").resolve("cache")));
 
         try {
             this.bootstrapResult = bootstrap.prepare();

@@ -196,6 +196,9 @@ tasks.register("trinityFatRuntimeMod", Jar) {
     // first launch, and a production install has no other source for them.
     from(project(":trinity-remapper").sourceSets.main.output) {
         include("mappings/**")
+        // Build-time intermediate; the runtime only needs the forward and
+        // reversed tiny tables.
+        exclude("mappings/intermediary-extracted.tiny")
     }
     // Whitelist approach: only Trinity-owned libraries are bundled. The game
     // and NeoForge itself supply everything else at runtime - bundling game
