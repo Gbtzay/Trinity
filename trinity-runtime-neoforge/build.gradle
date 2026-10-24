@@ -108,7 +108,7 @@ tasks.register("trinityPrepareServerRun") {
                 include("trinity-testmod-fabric-remapped.jar")
             }
             from(layout.buildDirectory.dir("real-mods")) {
-                include("appleskin.jar", "fabric-api.jar")
+                include("appleskin.jar", "fabric-api.jar", "clumps.jar", "ferrite-core.jar")
             }
             into(file("${runDir}/mods"))
         }
@@ -148,6 +148,8 @@ tasks.register("trinityVerifyServerLog") {
             "[TrinityMixin] ItemStackMixin injected into getCount",
             "[Trinity] Networking bridge registered:",
             "[TrinityMixin] Mixin registration:",
+            "[TrinityMixin] Registered mixin config 'clumps.mixins.json' from mod clumps",
+            "[TrinityMixin] Registered mixin config 'ferritecore.accessors.mixin.json' from mod ferritecore",
             "[Trinity] P4_LOAD_COMPLETE",
             "Done (",
             "[Trinity] P5_GAME_READY"
@@ -197,7 +199,7 @@ tasks.register("trinityPrepareClientRun") {
                 include("trinity-testmod-fabric-remapped.jar")
             }
             from(layout.buildDirectory.dir("real-mods")) {
-                include("appleskin.jar", "fabric-api.jar")
+                include("appleskin.jar", "fabric-api.jar", "clumps.jar", "ferrite-core.jar")
             }
             into(file("${runDir}/mods"))
         }
@@ -245,7 +247,7 @@ def modrinthVersions = { String projectId ->
     return json
 }
 
-["appleskin", "fabric-api"].each { id ->
+["appleskin", "fabric-api", "clumps", "ferrite-core"].each { id ->
     tasks.register("downloadRealMod_${id}") {
         group = "trinity"
         description = "Downloads the real Fabric mod '${id}' for M4 acceptance."

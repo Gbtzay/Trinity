@@ -49,6 +49,16 @@ public interface PayloadTypeRegistry<B extends FriendlyByteBuf> {
         return PlayS2CHolder.INSTANCE.snapshot();
     }
 
+    /** @return captured configuration-phase C2S registrations (snapshot). */
+    static List<Registration> configurationC2SRegistrations() {
+        return ConfigurationC2SHolder.INSTANCE.snapshot();
+    }
+
+    /** @return captured configuration-phase S2C registrations (snapshot). */
+    static List<Registration> configurationS2CRegistrations() {
+        return ConfigurationS2CHolder.INSTANCE.snapshot();
+    }
+
     /** Registration captured by the shim. */
     record Registration(String channelId, StreamCodec<?, ? extends CustomPacketPayload> codec) {}
 
@@ -60,6 +70,16 @@ public interface PayloadTypeRegistry<B extends FriendlyByteBuf> {
     /** @return the S2C registration for a channel, or {@code null}. */
     static Registration findS2C(ResourceLocation channelId) {
         return PlayS2CHolder.INSTANCE.find(channelId);
+    }
+
+    /** @return the configuration-phase C2S registration for a channel, or {@code null}. */
+    static Registration findConfigurationC2S(ResourceLocation channelId) {
+        return ConfigurationC2SHolder.INSTANCE.find(channelId);
+    }
+
+    /** @return the configuration-phase S2C registration for a channel, or {@code null}. */
+    static Registration findConfigurationS2C(ResourceLocation channelId) {
+        return ConfigurationS2CHolder.INSTANCE.find(channelId);
     }
 
     /** Concrete capturing implementation, generic in the buffer type. */

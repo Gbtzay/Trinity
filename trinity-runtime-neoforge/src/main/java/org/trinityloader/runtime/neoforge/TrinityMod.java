@@ -196,6 +196,7 @@ public final class TrinityMod {
         LOGGER.info("[Trinity] P4_LOAD_COMPLETE ("
             + bootstrapResult.mods().size() + " discovered mods, "
             + bootstrapResult.classpathJars().size() + " jars on Trinity classpath)");
+        logDegradationSummary();
         if (FMLEnvironment.dist.isClient() && Boolean.getBoolean("trinity.clientSmoke")) {
             // Loaded only in the client branch so the dedicated server never
             // touches Minecraft client classes.
@@ -206,5 +207,23 @@ public final class TrinityMod {
     private void onServerStarted(ServerStartedEvent event) {
         bootstrapResult.lifecycle().fire(TrinityPhase.P5_GAME_READY, bootstrapResult.context());
         LOGGER.info("[Trinity] P5_GAME_READY");
+    }
+
+    /**
+     * Acceptance artifact: fault-isolated shim degradations (entrypoints and
+     * listeners that hit {@code LinkageError} because the shim surface does
+     * not yet provide what they reference), summarized instead of silently
+     * skipped.
+     */
+    private void logDegradationSummary() {
+        int count = org.trinityloader.core.TrinityDegradations.count();
+        if (count == 0) {
+            LOGGER.info("[Trinity] Fabric shim degradations: 0");
+            return;
+        }
+        LOGGER.warn("[Trinity] Fabric shim degradations: {} (isolated; launch continued)", count);
+        for (String detail : org.trinityloader.core.TrinityDegradations.details()) {
+            LOGGER.warn("[Trinity] degraded: {}", detail);
+        }
     }
 }

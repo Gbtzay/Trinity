@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.event.EventFactory;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.trinityloader.core.TrinityDegradations;
 
 /**
  * Trinity shim of Fabric API's {@code ServerLifecycleEvents} (Mojang mappings).
@@ -41,6 +42,7 @@ public final class ServerLifecycleEvents {
                 try {
                     listener.onServerStarting(server);
                 } catch (LinkageError e) {
+                    TrinityDegradations.record("listener " + listener.getClass().getName() + " failed: ", e);
                     LOGGER.warn("[Trinity] Listener {} failed on SERVER_STARTING: {}",
                         listener.getClass().getName(), e.toString());
                 }
@@ -53,6 +55,7 @@ public final class ServerLifecycleEvents {
                 try {
                     listener.onServerStarted(server);
                 } catch (LinkageError e) {
+                    TrinityDegradations.record("listener " + listener.getClass().getName() + " failed: ", e);
                     LOGGER.warn("[Trinity] Listener {} failed on SERVER_STARTED: {}",
                         listener.getClass().getName(), e.toString());
                 }
@@ -65,6 +68,7 @@ public final class ServerLifecycleEvents {
                 try {
                     listener.onServerStopping(server);
                 } catch (LinkageError e) {
+                    TrinityDegradations.record("listener " + listener.getClass().getName() + " failed: ", e);
                     LOGGER.warn("[Trinity] Listener {} failed on SERVER_STOPPING: {}",
                         listener.getClass().getName(), e.toString());
                 }
@@ -77,6 +81,7 @@ public final class ServerLifecycleEvents {
                 try {
                     listener.onServerStopped(server);
                 } catch (LinkageError e) {
+                    TrinityDegradations.record("listener " + listener.getClass().getName() + " failed: ", e);
                     LOGGER.warn("[Trinity] Listener {} failed on SERVER_STOPPED: {}",
                         listener.getClass().getName(), e.toString());
                 }

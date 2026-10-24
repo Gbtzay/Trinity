@@ -32,6 +32,12 @@ public final class TrinityNetworkingRuntime {
     public static final CustomPacketPayload.Type<BridgePayload> BRIDGE_TYPE =
         new CustomPacketPayload.Type<>(BRIDGE_CHANNEL);
 
+    /** Same bridge shape, registered for the configuration phase. */
+    public static final ResourceLocation BRIDGE_CONFIG_CHANNEL =
+        ResourceLocation.fromNamespaceAndPath("trinity", "bridge_config");
+    public static final CustomPacketPayload.Type<BridgePayload> BRIDGE_CONFIG_TYPE =
+        new CustomPacketPayload.Type<>(BRIDGE_CONFIG_CHANNEL);
+
     private static final Logger LOGGER = LoggerFactory.getLogger("Trinity");
 
     private TrinityNetworkingRuntime() {}
@@ -102,10 +108,32 @@ public final class TrinityNetworkingRuntime {
             }
         });
 
+        // Configuration-phase bridge: fabric-api's own impls (registry sync,
+        // attachment sync, common packets) register configuration payloads
+        // after NeoForge's window, so they route through this channel too.
+        registrar.configurationBidirectional(BRIDGE_CONFIG_TYPE, BridgePayload.CODEC, (payload, context) -> {
+            byte[] data = payload.data();
+            if (context.flow().isServerbound()) {
+                var listener = context.listener()
+                    instanceof net.minecraft.server.network.ServerConfigurationPacketListenerImpl scl
+                    ? scl : null;
+                net.fabricmc.fabric.api.networking.v1.ServerConfigurationNetworking.handleInbound(
+                    payload.channelId(), data, listener);
+            } else {
+                var listener = context.listener()
+                    instanceof net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl ccl
+                    ? ccl : null;
+                net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationNetworking.handleInbound(
+                    payload.channelId(), data, listener);
+            }
+        });
+
         int shimmed = net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.c2sRegistrations().size()
-            + net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.s2cRegistrations().size();
+            + net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.s2cRegistrations().size()
+            + net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.configurationC2SRegistrations().size()
+            + net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.configurationS2CRegistrations().size();
         LOGGER.info("[Trinity] Networking bridge registered: {} bytes-level registration(s) forwarded, "
-            + "bridge channel '{}' open ({} Fabric payload registration(s) routed through it)",
-            forwarded, BRIDGE_CHANNEL, shimmed);
+            + "play bridge '{}' and configuration bridge '{}' open ({} Fabric payload registration(s) routed through them)",
+            forwarded, BRIDGE_CHANNEL, BRIDGE_CONFIG_CHANNEL, shimmed);
     }
 }

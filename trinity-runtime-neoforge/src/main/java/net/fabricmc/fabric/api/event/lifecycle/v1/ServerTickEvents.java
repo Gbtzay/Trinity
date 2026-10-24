@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.event.EventFactory;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.trinityloader.core.TrinityDegradations;
 
 /**
  * Trinity shim of Fabric API's {@code ServerTickEvents} (Mojang mappings).
@@ -30,6 +31,7 @@ public final class ServerTickEvents {
                 try {
                     listener.onStartTick(server);
                 } catch (LinkageError e) {
+                    TrinityDegradations.record("listener " + listener.getClass().getName() + " failed: ", e);
                     LOGGER.warn("[Trinity] Listener {} failed on START_SERVER_TICK: {}",
                         listener.getClass().getName(), e.toString());
                 }
@@ -42,6 +44,7 @@ public final class ServerTickEvents {
                 try {
                     listener.onEndTick(server);
                 } catch (LinkageError e) {
+                    TrinityDegradations.record("listener " + listener.getClass().getName() + " failed: ", e);
                     LOGGER.warn("[Trinity] Listener {} failed on END_SERVER_TICK: {}",
                         listener.getClass().getName(), e.toString());
                 }
