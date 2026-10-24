@@ -37,6 +37,13 @@ public final class TrinityBootstrap {
     public static final String DEFAULT_TRINITY_VERSION = "1.0.0";
     public static final String DEFAULT_MINECRAFT_VERSION = "1.21.1";
 
+    /**
+     * Revision of the remap pipeline's output-producing behavior (mapping
+     * application, META-INF handling). Bump when engine behavior changes so
+     * cached remapped jars are regenerated.
+     */
+    public static final int REMAP_ENGINE_REVISION = 2;
+
     private final Path gameDir;
     private final EnvType envType;
     private final String trinityVersion;
@@ -69,6 +76,28 @@ public final class TrinityBootstrap {
      */
     public void setRemapClasspathJars(List<Path> jars) {
         this.remapClasspathJars = jars == null ? List.of() : List.copyOf(jars);
+    }
+
+    /**
+     * Identity of the remap classpath: name, size and mtime of each jar. A
+     * changed, regenerated, or empty classpath must invalidate cached remapped
+     * jars because member mappings resolve against these classes.
+     */
+    private String remapClasspathFingerprint() {
+        if (remapClasspathJars.isEmpty()) {
+            return "noclasspath";
+        }
+        StringBuilder fingerprint = new StringBuilder();
+        for (Path jar : remapClasspathJars) {
+            try {
+                fingerprint.append(jar.getFileName()).append(':')
+                    .append(Files.size(jar)).append(':')
+                    .append(Files.getLastModifiedTime(jar).toMillis()).append(';');
+            } catch (IOException e) {
+                fingerprint.append(jar.getFileName()).append(":unreadable;");
+            }
+        }
+        return Integer.toHexString(fingerprint.toString().hashCode());
     }
 
     /** Restricts which resolved mods are added to Trinity's own class loader. */
@@ -133,10 +162,23 @@ public final class TrinityBootstrap {
             new DependencyResolver(trinityVersion, minecraftVersion).resolve(rawMods);
 
         TrinityClassLoader classLoader = new TrinityClassLoader(new URL[0], parentClassLoader);
-        // Cache identity includes the mapping signature so regenerated
-        // mappings invalidate stale remapped jars automatically.
+        // Cache identity covers everything the remap depends on: the mapping
+        // actually handed out (primed here so mappingSignature() reflects the
+        // resolved file instead of the "unresolved" pre-resolve default) and
+        // the remap classpath (member mappings depend on it). Stale cache
+        // entries from runs with a different mapping or classpath are wiped.
+        String mappingIdentity;
+        try {
+            org.trinityloader.remapper.engine.BuiltinMappingResolver.getOrExtractMapping(minecraftVersion);
+            mappingIdentity = org.trinityloader.remapper.engine.BuiltinMappingResolver.mappingSignature();
+        } catch (IOException e) {
+            // No mapping resource on this classpath: remapping degrades to the
+            // copy fallback; keep the identity stable so the cache stays valid.
+            mappingIdentity = "unresolved";
+        }
         RemapCacheManager remapCache = new RemapCacheManager(cacheDir,
-            trinityVersion + "+" + org.trinityloader.remapper.engine.BuiltinMappingResolver.mappingSignature());
+            trinityVersion + "+r" + REMAP_ENGINE_REVISION + "+" + mappingIdentity
+                + "+" + remapClasspathFingerprint());
         TrinityRemapEngine remapEngine = new TrinityRemapEngine().withClasspathJars(remapClasspathJars);
         List<Path> classpathJars = new ArrayList<>();
 

@@ -77,11 +77,23 @@ public class FabricMetadataScanner {
         String version = json.has("version") ? json.get("version").getAsString() : "1.0.0";
 
         List<String> entrypoints = new ArrayList<>();
+        Map<String, List<String>> entrypointsByKey = new LinkedHashMap<>();
         if (json.has("entrypoints")) {
             JsonElement epElement = json.get("entrypoints");
             if (epElement.isJsonObject()) {
+                // Only Fabric's lifecycle keys dispatch through Trinity's
+                // lifecycle; third-party keys (e.g. "modmenu") reference APIs
+                // that may not be present and are intentionally skipped.
                 for (Map.Entry<String, JsonElement> epEntry : epElement.getAsJsonObject().entrySet()) {
-                    collectEntrypoints(epEntry.getValue(), entrypoints);
+                    String key = epEntry.getKey();
+                    if (!key.equals(ModMetadata.KEY_MAIN) && !key.equals(ModMetadata.KEY_CLIENT)
+                        && !key.equals(ModMetadata.KEY_SERVER)) {
+                        continue;
+                    }
+                    List<String> classes = new ArrayList<>();
+                    collectEntrypoints(epEntry.getValue(), classes);
+                    entrypointsByKey.put(key, classes);
+                    entrypoints.addAll(classes);
                 }
             } else if (epElement.isJsonArray()) {
                 collectEntrypoints(epElement, entrypoints);
@@ -132,7 +144,8 @@ public class FabricMetadataScanner {
             Collections.unmodifiableList(entrypoints),
             Collections.unmodifiableList(mixinConfigs),
             Collections.unmodifiableMap(dependencies),
-            accessWidener
+            accessWidener,
+            Collections.unmodifiableMap(entrypointsByKey)
         );
     }
 

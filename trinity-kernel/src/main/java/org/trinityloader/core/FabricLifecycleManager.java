@@ -41,7 +41,7 @@ public class FabricLifecycleManager {
     }
 
     public void initializeCommon(List<ModMetadata> mods) {
-        forEachEntrypoint(mods, entrypoint -> {
+        forEachEntrypoint(mods, ModMetadata.KEY_MAIN, entrypoint -> {
             if (!commonInitialized.add(entrypoint)) {
                 return;
             }
@@ -55,7 +55,10 @@ public class FabricLifecycleManager {
                 } else {
                     invokeMethodIfExists(instance, "onInitialize");
                 }
-            } catch (Exception e) {
+            } catch (Exception | LinkageError e) {
+                // LinkageError keeps one incompatible entrypoint (e.g. an impl
+                // extending a NeoForge-finalized class) from killing the whole
+                // launch; the failure is logged for per-module attribution.
                 reportFailure(entrypoint, "onInitialize", e);
             }
         });
@@ -63,37 +66,44 @@ public class FabricLifecycleManager {
 
     public void initializeEnvironment(List<ModMetadata> mods, EnvType envType) {
         Objects.requireNonNull(envType, "envType must not be null");
-        forEachEntrypoint(mods, entrypoint -> {
-            String key = entrypoint + "@" + envType;
-            if (!environmentInitialized.add(key)) {
-                return;
-            }
-            Object instance = instantiate(entrypoint);
-            if (instance == null) {
-                return;
-            }
-            try {
-                if (envType == EnvType.CLIENT) {
-                    if (instance instanceof ClientModInitializer clientInit) {
-                        clientInit.onInitializeClient();
-                    } else {
-                        invokeMethodIfExists(instance, "onInitializeClient");
-                    }
-                } else {
-                    if (instance instanceof DedicatedServerModInitializer serverInit) {
-                        serverInit.onInitializeServer();
-                    } else {
-                        invokeMethodIfExists(instance, "onInitializeServer");
-                    }
-                }
-            } catch (Exception e) {
-                reportFailure(entrypoint, envType == EnvType.CLIENT
-                    ? "onInitializeClient" : "onInitializeServer", e);
-            }
-        });
+        // Dispatch the environment's own key plus main-keyed entrypoints: a
+        // class registered under "main" may implement the environment hook
+        // directly (invoked only if the method exists).
+        forEachEntrypoint(mods, envType == EnvType.CLIENT
+            ? ModMetadata.KEY_CLIENT : ModMetadata.KEY_SERVER, entrypoint -> dispatchEnvironment(entrypoint, envType));
+        forEachEntrypoint(mods, ModMetadata.KEY_MAIN, entrypoint -> dispatchEnvironment(entrypoint, envType));
     }
 
-    private void forEachEntrypoint(List<ModMetadata> mods, Consumer<String> action) {
+    private void dispatchEnvironment(String entrypoint, EnvType envType) {
+        String dedupeKey = entrypoint + "@" + envType;
+        if (!environmentInitialized.add(dedupeKey)) {
+            return;
+        }
+        Object instance = instantiate(entrypoint);
+        if (instance == null) {
+            return;
+        }
+        try {
+            if (envType == EnvType.CLIENT) {
+                if (instance instanceof ClientModInitializer clientInit) {
+                    clientInit.onInitializeClient();
+                } else {
+                    invokeMethodIfExists(instance, "onInitializeClient");
+                }
+            } else {
+                if (instance instanceof DedicatedServerModInitializer serverInit) {
+                    serverInit.onInitializeServer();
+                } else {
+                    invokeMethodIfExists(instance, "onInitializeServer");
+                }
+            }
+        } catch (Exception | LinkageError e) {
+            reportFailure(entrypoint, envType == EnvType.CLIENT
+                ? "onInitializeClient" : "onInitializeServer", e);
+        }
+    }
+
+    private void forEachEntrypoint(List<ModMetadata> mods, String key, Consumer<String> action) {
         if (mods == null) {
             return;
         }
@@ -101,7 +111,7 @@ public class FabricLifecycleManager {
             if (mod.type() != ModType.FABRIC) {
                 continue;
             }
-            for (String entrypoint : mod.entrypoints()) {
+            for (String entrypoint : mod.lifecycleEntrypoints().getOrDefault(key, List.of())) {
                 action.accept(entrypoint);
             }
         }
@@ -117,8 +127,10 @@ public class FabricLifecycleManager {
             Object instance = clazz.getDeclaredConstructor().newInstance();
             instances.put(entrypoint, instance);
             return instance;
-        } catch (Exception e) {
-            System.err.println("[Trinity] Failed to instantiate Fabric entrypoint " + entrypoint + ": " + e.getMessage());
+        } catch (Exception | LinkageError e) {
+            // LinkageError covers entrypoints that reference APIs absent in
+            // this environment (e.g. client classes on a dedicated server).
+            System.err.println("[Trinity] Failed to instantiate Fabric entrypoint " + entrypoint + ": " + e);
             return null;
         }
     }
@@ -132,9 +144,9 @@ public class FabricLifecycleManager {
         }
     }
 
-    private void reportFailure(String entrypoint, String method, Exception e) {
+    private void reportFailure(String entrypoint, String method, Throwable e) {
         System.err.println("[Trinity] Failed to invoke " + method + " on Fabric entrypoint "
-            + entrypoint + ": " + e.getMessage());
+            + entrypoint + ": " + e);
         e.printStackTrace();
     }
 }
