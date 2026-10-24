@@ -1,20 +1,23 @@
 package net.fabricmc.loader.api;
 
+import java.util.Collection;
+
 /**
- * Trinity shim of Fabric API's {@code MappingResolver}. Mapping between
- * intermediary and named (Mojmap) namespaces is backed by Trinity's own tiny
- * index; unknown namespaces pass values through unchanged.
+ * Trinity shim of Fabric API's {@code MappingResolver} (real 0.16.x surface).
+ * Mapping between intermediary and named (Mojmap) namespaces is backed by
+ * Trinity's own tiny index; unknown namespaces pass values through unchanged.
  */
 public interface MappingResolver {
-    /**
-     * Maps a class name between namespaces. Names use dot separation on both
-     * input and output.
-     */
-    String mapClassName(String fromNamespace, String toNamespace, String className);
+    Collection<String> getNamespaces();
 
-    /**
-     * Convenience for mods: maps from the intermediary namespace to
-     * {@code targetNamespace}.
-     */
+    String getCurrentRuntimeNamespace();
+
+    /** Maps a dot-separated class name from {@code fromNamespace} to the runtime namespace. */
+    String mapClassName(String fromNamespace, String className);
+
     String unmapClassName(String targetNamespace, String className);
+
+    String mapFieldName(String fromNamespace, String fieldName, String fieldDescriptor);
+
+    String mapMethodName(String fromNamespace, String methodName, String methodDescriptor);
 }

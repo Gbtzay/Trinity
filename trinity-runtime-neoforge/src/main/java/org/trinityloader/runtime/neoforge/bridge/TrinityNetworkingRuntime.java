@@ -95,10 +95,9 @@ public final class TrinityNetworkingRuntime {
                 net.minecraft.server.level.ServerPlayer player =
                     context.player() instanceof net.minecraft.server.level.ServerPlayer sp ? sp : null;
                 net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.handleInbound(
-                    payload.channelId(), data,
-                    new net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.Context(player));
+                    payload.channelId(), data, player);
             } else {
-                net.fabricmc.fabric.api.networking.v1.ClientPlayNetworking.handleInbound(
+                net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.handleInbound(
                     payload.channelId(), data);
             }
         });

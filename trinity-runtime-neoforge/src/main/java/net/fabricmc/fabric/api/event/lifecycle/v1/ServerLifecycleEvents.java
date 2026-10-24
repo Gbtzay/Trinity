@@ -3,12 +3,21 @@ package net.fabricmc.fabric.api.event.lifecycle.v1;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.EventFactory;
 import net.minecraft.server.MinecraftServer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Trinity shim of Fabric API's {@code ServerLifecycleEvents} (Mojang mappings).
+ *
+ * <p>Listener dispatch is fault-isolated on {@link LinkageError}: a listener
+ * that references game members Trinity cannot yet provide (e.g. methods added
+ * by fabric mixins into already-loaded classes) degrades to a log entry
+ * instead of killing the event and every listener after it.</p>
  */
 public final class ServerLifecycleEvents {
     private ServerLifecycleEvents() {}
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ServerLifecycleEvents.class);
 
     public interface ServerStarting {
         void onServerStarting(MinecraftServer server);
@@ -29,28 +38,48 @@ public final class ServerLifecycleEvents {
     public static final Event<ServerStarting> SERVER_STARTING = EventFactory.createArrayBacked(
         ServerStarting.class, listeners -> server -> {
             for (ServerStarting listener : listeners) {
-                listener.onServerStarting(server);
+                try {
+                    listener.onServerStarting(server);
+                } catch (LinkageError e) {
+                    LOGGER.warn("[Trinity] Listener {} failed on SERVER_STARTING: {}",
+                        listener.getClass().getName(), e.toString());
+                }
             }
         });
 
     public static final Event<ServerStarted> SERVER_STARTED = EventFactory.createArrayBacked(
         ServerStarted.class, listeners -> server -> {
             for (ServerStarted listener : listeners) {
-                listener.onServerStarted(server);
+                try {
+                    listener.onServerStarted(server);
+                } catch (LinkageError e) {
+                    LOGGER.warn("[Trinity] Listener {} failed on SERVER_STARTED: {}",
+                        listener.getClass().getName(), e.toString());
+                }
             }
         });
 
     public static final Event<ServerStopping> SERVER_STOPPING = EventFactory.createArrayBacked(
         ServerStopping.class, listeners -> server -> {
             for (ServerStopping listener : listeners) {
-                listener.onServerStopping(server);
+                try {
+                    listener.onServerStopping(server);
+                } catch (LinkageError e) {
+                    LOGGER.warn("[Trinity] Listener {} failed on SERVER_STOPPING: {}",
+                        listener.getClass().getName(), e.toString());
+                }
             }
         });
 
     public static final Event<ServerStopped> SERVER_STOPPED = EventFactory.createArrayBacked(
         ServerStopped.class, listeners -> server -> {
             for (ServerStopped listener : listeners) {
-                listener.onServerStopped(server);
+                try {
+                    listener.onServerStopped(server);
+                } catch (LinkageError e) {
+                    LOGGER.warn("[Trinity] Listener {} failed on SERVER_STOPPED: {}",
+                        listener.getClass().getName(), e.toString());
+                }
             }
         });
 }

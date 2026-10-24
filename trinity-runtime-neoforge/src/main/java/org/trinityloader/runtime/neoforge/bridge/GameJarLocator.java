@@ -38,8 +38,14 @@ public final class GameJarLocator {
         String explicit = System.getProperty("trinity.intermediaryGameJars");
         if (explicit != null && !explicit.isBlank()) {
             List<Path> jars = new ArrayList<>();
-            for (String part : explicit.split("[;:]")) {
-                Path candidate = Path.of(part.trim());
+            // Split on ';' only: splitting on ':' too would cut Windows paths
+            // at the drive letter ("D:\..." -> "D" + "\..." which then parses
+            // as a UNC path and never resolves to a file).
+            for (String part : explicit.split(";")) {
+                if (part.isBlank()) {
+                    continue;
+                }
+                Path candidate = Path.of(part.trim().replace("\\\\", "\\"));
                 if (Files.isRegularFile(candidate) && !jars.contains(candidate)) {
                     jars.add(candidate);
                 }

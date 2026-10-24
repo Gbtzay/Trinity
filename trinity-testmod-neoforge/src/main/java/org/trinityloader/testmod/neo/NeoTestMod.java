@@ -82,7 +82,7 @@ public final class NeoTestMod {
         // Register through the Fabric API shims (C2S + a receiver), exactly as
         // a real Fabric mod would during static init / entrypoints.
         PayloadTypeRegistry.playC2S().register(PingPayload.TYPE, PingPayload.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(PingPayload.TYPE, PingPayload.CODEC,
+        ServerPlayNetworking.registerGlobalReceiver(PingPayload.TYPE,
             (payload, context) -> LOGGER.info("[NeoTestMod] Fabric payload received on {}: magic={}",
                 PingPayload.TYPE.id(), payload.magic()));
         LOGGER.info("[NeoTestMod] Fabric payload registered: {} (C2S)", PingPayload.TYPE.id());

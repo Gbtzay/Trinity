@@ -25,22 +25,33 @@ public final class FabricMixinRegistrar {
     public static int register(BootstrapResult result) {
         int requested = 0;
         int accepted = 0;
-        for (ModMetadata mod : result.mods()) {
-            if (mod.type() != ModType.FABRIC) {
-                continue;
-            }
-            for (String config : mod.mixinConfigs()) {
-                requested++;
-                try {
-                    Mixins.addConfiguration(config);
-                    accepted++;
-                    LOGGER.info("[TrinityMixin] Registered mixin config '{}' from mod {}",
-                        config, mod.id());
-                } catch (Throwable t) {
-                    LOGGER.warn("[TrinityMixin] Failed to register mixin config '{}' for mod {}: {}",
-                        config, mod.id(), t.toString());
+        // MixinServiceModLauncher resolves config resources through the thread
+        // context classloader; Trinity's remapped mod jars are only visible to
+        // Trinity's game class loader, so it must be the TCCL here.
+        ClassLoader gameClassLoader = result.classLoader();
+        ClassLoader previousTccl = Thread.currentThread().getContextClassLoader();
+        Thread.currentThread().setContextClassLoader(gameClassLoader);
+        try {
+            for (ModMetadata mod : result.mods()) {
+                if (mod.type() != ModType.FABRIC) {
+                    continue;
+                }
+                for (String config : mod.mixinConfigs()) {
+                    requested++;
+                    try {
+                        Mixins.addConfiguration(config);
+                        accepted++;
+                        LOGGER.info("[TrinityMixin] Registered mixin config '{}' from mod {}",
+                            config, mod.id());
+                    } catch (Throwable t) {
+                        Throwable cause = t.getCause() != null ? t.getCause() : t;
+                        LOGGER.warn("[TrinityMixin] Failed to register mixin config '{}' for mod {}: {}",
+                            config, mod.id(), cause.toString(), cause);
+                    }
                 }
             }
+        } finally {
+            Thread.currentThread().setContextClassLoader(previousTccl);
         }
         LOGGER.info("[TrinityMixin] Mixin registration: {} configuration(s) requested, {} accepted",
             requested, accepted);
