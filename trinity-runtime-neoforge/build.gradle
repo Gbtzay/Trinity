@@ -28,6 +28,17 @@ neoForge {
             programArguments.add("TrinityDev")
             // Automated smoke: stop the client gracefully after load complete.
             jvmArgument("-Dtrinity.clientSmoke=true")
+            if (project.hasProperty("trinitySmokeWorld")) {
+                // Opt-in deep client smoke: flat world join + bridge round trip.
+                jvmArgument("-Dtrinity.clientSmokeWorld=true")
+            }
+            if (project.hasProperty("trinityQuickplay")) {
+                // Join a pre-staged world through vanilla quick-play instead of
+                // programmatic world creation.
+                jvmArgument("-Dtrinity.clientQuickplay=true")
+                programArguments.add("--quickPlaySingleplayer")
+                programArguments.add("TrinitySmoke")
+            }
         }
     }
 
@@ -194,15 +205,23 @@ tasks.register("trinityPrepareClientRun") {
         def runDir = file("run-client")
         runDir.mkdirs()
         delete(file("${runDir}/mods/trinity-testmod-fabric-1.0.0-SNAPSHOT.jar"))
+        // Experiment switch: -PtrinityClientMods="a.jar,b.jar" selects the
+        // real mods to stage (default: all); -PtrinityNoTestMods drops the
+        // Trinity test mods so the runtime runs against NeoForge alone.
+        def clientRealMods = providers.gradleProperty("trinityClientMods")
+            .orElse("appleskin.jar,fabric-api.jar,clumps.jar,ferrite-core.jar,jade.jar").get()
         copy {
             from(layout.buildDirectory.dir("test-mods"))
             from(layout.buildDirectory.dir("fixture-remapped")) {
                 include("trinity-testmod-fabric-remapped.jar")
             }
             from(layout.buildDirectory.dir("real-mods")) {
-                include("appleskin.jar", "fabric-api.jar", "clumps.jar", "ferrite-core.jar", "jade.jar")
+                include(clientRealMods.split(",")*.trim())
             }
             into(file("${runDir}/mods"))
+        }
+        if (project.hasProperty("trinityNoTestMods")) {
+            delete(fileTree("${runDir}/mods") { include("trinity-testmod-*.jar") })
         }
     }
 }
@@ -223,6 +242,17 @@ tasks.register("trinityVerifyClientLog") {
             "[Trinity] P4_LOAD_COMPLETE",
             "[Trinity] Client smoke: stopping client after load complete"
         ]
+        if (project.hasProperty("trinitySmokeWorld")) {
+            // In-world deep smoke markers; unreliable in this dev environment
+            // (integrated-server data maps never bind - see ClientSmokeHook).
+            required -= "[Trinity] Client smoke: stopping client after load complete"
+            required += [
+                "[Trinity] Client smoke: world joined",
+                "[Trinity] Client smoke: C2S bridge payload sent",
+                "[Trinity] Bridge smoke payload received",
+                "[Trinity] Client smoke: in-world linger complete"
+            ]
+        }
         def missing = required.findAll { !log.contains(it) }
         if (!missing.isEmpty()) {
             throw new GradleException("Client smoke test FAILED, missing markers: ${missing}")

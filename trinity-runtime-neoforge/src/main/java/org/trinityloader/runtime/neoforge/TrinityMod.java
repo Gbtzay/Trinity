@@ -74,8 +74,34 @@ public final class TrinityMod {
         modEventBus.addListener((RegisterPayloadHandlersEvent event) ->
             TrinityNetworkingRuntime.registerPayloadHandlers(event, networkingBridge));
 
+        // trinity:smoke C2S round trip: registered through the very shim path
+        // real Fabric mods use, received back through the bridge on the
+        // integrated server during the automated client run.
+        net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.playC2S()
+            .register(org.trinityloader.runtime.neoforge.bridge.TrinitySmokePayload.TYPE,
+                org.trinityloader.runtime.neoforge.bridge.TrinitySmokePayload.CODEC);
+        net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.registerGlobalReceiver(
+            org.trinityloader.runtime.neoforge.bridge.TrinitySmokePayload.TYPE,
+            (payload, context) -> LOGGER.info(
+                "[Trinity] Bridge smoke payload received (magic=0x{}) - C2S round trip OK",
+                Integer.toHexString(payload.magic())));
+
         // M3: forward NeoForge game events into the Fabric callback shims.
         NeoForgeEventBridge.registerAll();
+
+        // Observability: data maps gate several world-gen hooks.
+        NeoForge.EVENT_BUS.addListener(
+            (net.neoforged.neoforge.registries.datamaps.DataMapsUpdatedEvent event) ->
+                LOGGER.info("[Trinity] DataMapsUpdated: cause={}", event.getCause()));
+        NeoForge.EVENT_BUS.addListener(
+            (net.neoforged.neoforge.event.AddReloadListenerEvent event) ->
+                LOGGER.info("[Trinity] AddReloadListener fired (server resources reload)"));
+        NeoForge.EVENT_BUS.addListener(
+            (net.neoforged.neoforge.event.TagsUpdatedEvent event) ->
+                LOGGER.info("[Trinity] TagsUpdated: shouldUpdateStaticData={}", event.shouldUpdateStaticData()));
+        NeoForge.EVENT_BUS.addListener(
+            (net.neoforged.neoforge.event.server.ServerAboutToStartEvent event) ->
+                LOGGER.info("[Trinity] ServerAboutToStart fired (game bus alive)"));
 
         this.bootstrap = new TrinityBootstrap(
             FMLPaths.GAMEDIR.get(),
@@ -205,8 +231,15 @@ public final class TrinityMod {
         logDegradationSummary();
         if (FMLEnvironment.dist.isClient() && Boolean.getBoolean("trinity.clientSmoke")) {
             // Loaded only in the client branch so the dedicated server never
-            // touches Minecraft client classes.
-            org.trinityloader.runtime.neoforge.bridge.ClientSmokeHook.exitAfterLoad();
+            // touches Minecraft client classes. In-world joining is opt-in:
+            // the dev environment's integrated-server data maps do not bind
+            // (reproduced with zero Trinity-loaded mods), making world joins
+            // crash-prone or stall-prone here.
+            if (Boolean.getBoolean("trinity.clientSmokeWorld")) {
+                org.trinityloader.runtime.neoforge.bridge.ClientSmokeHook.joinWorldAndExercise();
+            } else {
+                org.trinityloader.runtime.neoforge.bridge.ClientSmokeHook.exitAfterLoad();
+            }
         }
     }
 
