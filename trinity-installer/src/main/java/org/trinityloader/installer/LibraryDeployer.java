@@ -52,13 +52,42 @@ public class LibraryDeployer {
                 .resolve(trinityVersion);
         Files.createDirectories(libDir);
 
-        String jarFileName = ARTIFACT_ID + "-" + trinityVersion + ".jar";
+        return deployLibraryStream(libDir, ARTIFACT_ID + "-" + trinityVersion + ".jar", sourceJarStream);
+    }
+
+    /**
+     * Copies an already-built jar into the Maven-convention library layout
+     * under the given artifact id, with brief retries for Windows file locks
+     * held by a running game process.
+     */
+    public static Path deployLibraryFile(Path dotMinecraftDir, String version,
+                                         String artifactId, Path sourceJar)
+        throws IOException, InterruptedException {
+        Path libDir = dotMinecraftDir.resolve("libraries")
+            .resolve(GROUP_PATH.replace('/', java.io.File.separatorChar))
+            .resolve(artifactId)
+            .resolve(version);
+        Files.createDirectories(libDir);
+        Path targetJar = libDir.resolve(sourceJar.getFileName().toString());
+        IOException last = null;
+        for (int attempt = 0; attempt < 5; attempt++) {
+            try (InputStream in = Files.newInputStream(sourceJar)) {
+                return deployLibraryStream(libDir, targetJar.getFileName().toString(), in);
+            } catch (java.nio.file.FileSystemException e) {
+                last = e;
+                Thread.sleep(500);
+            }
+        }
+        throw last;
+    }
+
+    /** Shared copy-then-atomic-move used by both deployment paths. */
+    private static Path deployLibraryStream(Path libDir, String jarFileName, InputStream source)
+        throws IOException {
         Path targetJar = libDir.resolve(jarFileName);
         Path tempFile = libDir.resolve(jarFileName + ".tmp");
-
-        Files.copy(sourceJarStream, tempFile, StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(source, tempFile, StandardCopyOption.REPLACE_EXISTING);
         Files.move(tempFile, targetJar, StandardCopyOption.REPLACE_EXISTING);
-
         return targetJar;
     }
 }

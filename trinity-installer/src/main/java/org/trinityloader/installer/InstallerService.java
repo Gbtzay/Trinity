@@ -60,8 +60,13 @@ public final class InstallerService {
 
         Path targetDir = dotMinecraft.toAbsolutePath().normalize();
 
-        // 1. Trinity libraries on the version classpath.
+        // 1. Trinity libraries on the version classpath. The runtime
+        //    dependencies (tomlj, antlr4) ship inside the installer payload
+        //    when present, or are copied from the running classpath; the
+        //    profile references them so launchers put them on the classpath.
         Path libraryJar = LibraryDeployer.deployLibrary(targetDir, trinityVersion);
+        deployRuntimeDependency(targetDir, "tomlj", "1.1.1", "tomlj-1.1.1.jar");
+        deployRuntimeDependency(targetDir, "antlr4-runtime", "4.13.1", "antlr4-runtime-4.13.1.jar");
 
         // 2. Runtime mod into mods/ so FML loads Trinity during construction.
         Path modsDir = targetDir.resolve("mods");
@@ -102,6 +107,46 @@ public final class InstallerService {
                     name, name.substring(prefix.length()))));
         }
         return found;
+    }
+
+
+    /**
+     * Deploys one Trinity runtime dependency into the library layout,
+     * extracting it from the installer's own classpath (it is on there as an
+     * installer dependency) when no bundled payload exists.
+     */
+    private void deployRuntimeDependency(Path dotMinecraftDir, String artifactId,
+                                         String version, String jarName) throws IOException {
+        Path libDir = dotMinecraftDir.resolve("libraries")
+            .resolve("org").resolve("tomlj".equals(artifactId) ? "tomlj" : artifactId)
+            .resolve(artifactId).resolve(version);
+        Files.createDirectories(libDir);
+        Path target = libDir.resolve(jarName);
+        if (Files.exists(target)) {
+            return;
+        }
+        try (InputStream is = InstallerService.class.getClassLoader()
+                .getResourceAsStream("payload/" + jarName)) {
+            if (is != null) {
+                try (is) {
+                    Files.copy(is, target, StandardCopyOption.REPLACE_EXISTING);
+                    return;
+                }
+            }
+        }
+        // Fallback: copy from this installer's own classpath location.
+        String resource = "/" + jarName;
+        try (InputStream is = InstallerService.class.getResourceAsStream(resource)) {
+            if (is != null) {
+                try (is) {
+                    Files.copy(is, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } else {
+                System.out.println("[Trinity] Warning: " + artifactId + " not found in installer payload; "
+                    + "the profile references it but the jar must be fetched by the launcher's "
+                    + "library resolution or installed manually.");
+            }
+        }
     }
 
     private static void requireVersion(String value, String name) {

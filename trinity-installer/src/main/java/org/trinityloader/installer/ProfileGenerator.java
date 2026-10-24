@@ -73,6 +73,12 @@ public class ProfileGenerator {
 
         List<Map<String, Object>> libraries = new ArrayList<>();
         libraries.add(Map.of("name", "org.trinityloader:trinity-loader:" + trinityVersion));
+        // Trinity runtime dependencies the game does not provide: the TOML
+        // scanner (NeoForge mods.toml) and its ANTLR runtime. Deployed by the
+        // installer next to trinity-loader and resolved from the version
+        // classpath by the launcher.
+        libraries.add(Map.of("name", "org.tomlj:tomlj:1.1.1"));
+        libraries.add(Map.of("name", "org.antlr:antlr4-runtime:4.13.1"));
         root.put("libraries", libraries);
 
         // In production, FML owns the main class through the inherited
