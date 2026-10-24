@@ -6,6 +6,10 @@ plugins {
 neoForge {
     version = "21.1.264"
 
+    // Widens BlockBehaviour$Properties' private constructor so the
+    // FabricBlockSettings shim can extend it (mirrors Fabric API's AW).
+    accessTransformers = files("src/main/resources/META-INF/accesstransformer.cfg")
+
     runs {
         create("server") {
             type = "server"
@@ -133,6 +137,7 @@ tasks.register("trinityVerifyServerLog") {
             "[NeoTestMod] Fabric content lookup -> PRESENT",
             "[FabricLoader] isModLoaded(trinity)=true",
             "[FabricLoader] mapping: net.minecraft.class_1799 -> net.minecraft.world.item.ItemStack",
+            "[NeoTestMod] Content-API shims used",
             "[NeoTestMod] FMLCommonSetupEvent reached",
             "[NeoTestMod] Fabric ServerTickEvents.END_SERVER_TICK callback reached",
             "[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached",

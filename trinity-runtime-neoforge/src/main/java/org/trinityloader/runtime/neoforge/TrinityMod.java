@@ -64,6 +64,7 @@ public final class TrinityMod {
         modEventBus.addListener(this::onClientSetup);
         modEventBus.addListener(this::onDedicatedServerSetup);
         modEventBus.addListener(this::onLoadComplete);
+        modEventBus.addListener(this::onBuildCreativeTabContents);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
 
         // M3: expose Fabric payload channels on NeoForge's native registrar.
@@ -181,6 +182,13 @@ public final class TrinityMod {
         } catch (Exception e) {
             LOGGER.error("[Trinity] Environment initialization failed: {}", e.getMessage(), e);
         }
+    }
+
+    private void onBuildCreativeTabContents(
+        net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent event) {
+        // Fabric-style creative tab modification bridge.
+        net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.dispatch(
+            event.getTabKey(), event::accept);
     }
 
     private void onLoadComplete(FMLLoadCompleteEvent event) {

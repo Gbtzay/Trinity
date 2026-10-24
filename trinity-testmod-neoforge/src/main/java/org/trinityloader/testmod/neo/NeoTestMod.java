@@ -3,6 +3,9 @@ package org.trinityloader.testmod.neo;
 import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.item.v1.FabricItemSettings;
+import net.fabricmc.fabric.api.object.builder.v1.block.FabricBlockSettings;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.FriendlyByteBuf;
@@ -11,6 +14,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.level.block.Block;
@@ -82,6 +86,16 @@ public final class NeoTestMod {
             (payload, context) -> LOGGER.info("[NeoTestMod] Fabric payload received on {}: magic={}",
                 PingPayload.TYPE.id(), payload.magic()));
         LOGGER.info("[NeoTestMod] Fabric payload registered: {} (C2S)", PingPayload.TYPE.id());
+        // Fabric-style content registration happens in the constructor era for
+        // NeoForge-side mods is FROZEN - it must run inside the RegisterEvent
+        // window. Done in onRegisterEvent below.
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
+            .register(entries -> {
+                if (SHIM_ITEM != null) {
+                    entries.accept(SHIM_ITEM.getDefaultInstance());
+                }
+            });
+        LOGGER.info("[NeoTestMod] Content-API shims used: creative tab listener wired");
 
         modEventBus.addListener(this::onCommonSetup);
         modEventBus.addListener(this::onRegisterEvent);
@@ -161,7 +175,27 @@ public final class NeoTestMod {
      */
     private boolean registerSpikeDone = false;
 
+    private static Item SHIM_ITEM;
+    private static Block SHIM_BLOCK;
+
+    private boolean shimRegistered = false;
+
     private void onRegisterEvent(RegisterEvent event) {
+        if (!shimRegistered && event.getRegistryKey() == net.minecraft.core.registries.Registries.ITEM) {
+            shimRegistered = true;
+            // Fabric-style content registration inside the open registry window.
+            try {
+                SHIM_ITEM = new Item(new FabricItemSettings());
+                Registry.register(BuiltInRegistries.ITEM,
+                    ResourceLocation.fromNamespaceAndPath("trinity_test_neo", "shim_item"), SHIM_ITEM);
+                SHIM_BLOCK = new Block(FabricBlockSettings.create().strength(1.5f).requiresTool());
+                Registry.register(BuiltInRegistries.BLOCK,
+                    ResourceLocation.fromNamespaceAndPath("trinity_test_neo", "shim_block"), SHIM_BLOCK);
+                LOGGER.info("[NeoTestMod] Content-API shims used: shim_item/shim_block registered in window");
+            } catch (Throwable t) {
+                LOGGER.error("[NeoTestMod] Content-API shim registration failed: {}", t.toString());
+            }
+        }
         if (registerSpikeDone || event.getRegistryKey() != net.minecraft.core.registries.Registries.ITEM) {
             return;
         }
