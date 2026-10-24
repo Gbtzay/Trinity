@@ -158,7 +158,7 @@ tasks.register("trinityVerifyServerLog") {
             "[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached",
             "[TrinityMixin] ItemStackMixin injected into getCount",
             "[Trinity] Networking bridge registered:",
-            "[TrinityMixin] Mixin registration:",
+            "[TrinityMixin] Mixin registration (direct):",
             "[TrinityMixin] Registered mixin config 'clumps.mixins.json' from mod clumps",
             "[TrinityMixin] Registered mixin config 'ferritecore.accessors.mixin.json' from mod ferritecore",
             "[TrinityMixin] Registered mixin config 'jade.mixins.json' from mod jade",

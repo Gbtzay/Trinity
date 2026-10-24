@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Objects;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -40,6 +41,12 @@ public final class MixinRemapProcessor {
 
         Set<String> mixinClassNames = collectMixinClasses(inputJar);
         MixinClassRemapper classRemapper = new MixinClassRemapper(index);
+        // Refmaps carry the yarn->intermediary target mappings for string-form
+        // @Mixin values (synthetic yarn classes have no class_NNNN token, so
+        // the pattern-based remapper cannot see them). Extract per-class
+        // target remaps here and let the class remapper consult them.
+        Map<String, Map<String, String>> refmapTargets = collectRefmapTargets(inputJar);
+        classRemapper.setTargetRemaps(refmapTargets);
 
         Path parent = outputJar.toAbsolutePath().getParent();
         if (parent != null) {
@@ -83,6 +90,61 @@ public final class MixinRemapProcessor {
             }
         }
         return outputJar;
+    }
+
+
+    /**
+     * Collects per-mixin-class string-target remaps from every {@code *-refmap.json}
+     * in the jar: outer key = mixin class internal name, inner map = original
+     * (yarn) target string -> intermediary target string.
+     */
+    static Map<String, Map<String, String>> collectRefmapTargets(Path jar) throws IOException {
+        Map<String, Map<String, String>> out = new java.util.LinkedHashMap<>();
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            var entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory() || !entry.getName().endsWith("-refmap.json")) {
+                    continue;
+                }
+                JsonObject refmap;
+                try (InputStream in = zip.getInputStream(entry)) {
+                    refmap = JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8))
+                        .getAsJsonObject();
+                } catch (RuntimeException e) {
+                    continue;
+                }
+                if (!refmap.has("mappings") || !refmap.get("mappings").isJsonObject()) {
+                    continue;
+                }
+                for (var classEntry : refmap.getAsJsonObject("mappings").entrySet()) {
+                    String mixinClass = classEntry.getKey().replace('.', '/');
+                    if (!classEntry.getValue().isJsonObject()) {
+                        continue;
+                    }
+                    for (var e2 : classEntry.getValue().getAsJsonObject().entrySet()) {
+                        String from = e2.getKey();
+                        if (!e2.getValue().isJsonPrimitive()) {
+                            continue;
+                        }
+                        String to = e2.getValue().getAsString();
+                        // Only whole-class target entries (dot or slash form, no
+                        // parentheses/descriptors).
+                        if ((from.contains("/") || from.contains(".")) && !from.contains("(")
+                            && (to.contains("/") || to.contains(".")) && !to.contains("(")) {
+                            String fromNorm = from.replace('.', '/');
+                            String toNorm = to.replace('.', '/');
+                            out.computeIfAbsent(mixinClass, k -> new java.util.LinkedHashMap<>())
+                                .put(fromNorm, toNorm);
+                            // Also map the dotted-source form as written in source.
+                            out.computeIfAbsent(mixinClass, k -> new java.util.LinkedHashMap<>())
+                                .put(from, to);
+                        }
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     static boolean isRemappableTextResource(String entryName) {

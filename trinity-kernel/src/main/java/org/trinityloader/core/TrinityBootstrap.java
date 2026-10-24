@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.ServiceLoader;
@@ -57,6 +58,8 @@ public final class TrinityBootstrap {
     private final List<RuntimeAdapter> runtimeAdapters = new ArrayList<>();
     private Predicate<ModMetadata> classpathFilter = mod -> true;
     private List<Path> remapClasspathJars = List.of();
+    /** Runtime game jars in the game's own namespace, for mixin pre-flight audits. */
+    private List<Path> runtimeGameJars = List.of();
     private ClassLoader parentClassLoader = TrinityBootstrap.class.getClassLoader();
 
     /**
@@ -76,6 +79,11 @@ public final class TrinityBootstrap {
      */
     public void setRemapClasspathJars(List<Path> jars) {
         this.remapClasspathJars = jars == null ? List.of() : List.copyOf(jars);
+    }
+
+    /** Runtime game jars for mixin pre-flight audits (game's own namespace). */
+    public void setRuntimeGameJars(List<Path> jars) {
+        this.runtimeGameJars = jars == null ? List.of() : List.copyOf(jars);
     }
 
     /**
@@ -296,11 +304,42 @@ public final class TrinityBootstrap {
             if (!Files.exists(output)) {
                 new MixinRemapProcessor().apply(remappedJar, output, index);
             }
+            auditMixins(mod, output);
             return output;
         } catch (Exception e) {
             System.err.println("[Trinity] Mixin remap failed for " + mod.id()
                 + ": " + e.getMessage() + " - proceeding without mixin remap");
             return remappedJar;
+        }
+    }
+
+
+    /**
+     * Pre-flight mixin audit on the remapped jar: targets that exist nowhere
+     * on the intermediary classpath are recorded as degradations before the
+     * runtime ever tries to apply them (mirrors Connector's
+     * MixinTransformSafeguard, in degraded-not-fatal form).
+     */
+    private void auditMixins(ModMetadata mod, Path remappedJar) {
+        try {
+            List<Path> auditJars = runtimeGameJars;
+            if (auditJars.isEmpty()) {
+                return;
+            }
+            var findings = new org.trinityloader.remapper.mixin.MixinAudit(auditJars)
+                .audit(remappedJar);
+            for (var finding : findings) {
+                String where = "mixin-target " + finding.mixinClass() + " -> "
+                    + finding.targetClass() + " (" + finding.config() + " of " + mod.id() + ")";
+                TrinityDegradations.record(where, new NoSuchElementException(
+                    "mixin target class not present: " + finding.targetClass()));
+            }
+            if (!findings.isEmpty()) {
+                System.err.println("[Trinity] Mixin audit: " + mod.id() + " has "
+                    + findings.size() + " missing target(s) (see degradations)");
+            }
+        } catch (Exception e) {
+            System.err.println("[Trinity] Mixin audit failed for " + mod.id() + ": " + e);
         }
     }
 

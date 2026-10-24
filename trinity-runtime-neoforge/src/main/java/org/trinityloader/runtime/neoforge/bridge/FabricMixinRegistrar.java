@@ -2,19 +2,30 @@ package org.trinityloader.runtime.neoforge.bridge;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.spongepowered.asm.mixin.Mixins;
 import org.trinityloader.common.model.ModMetadata;
 import org.trinityloader.common.model.ModType;
 import org.trinityloader.core.BootstrapResult;
 
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+
 /**
- * Registers remapped Fabric mixin configurations with the active Mixin engine
- * during mod construction, before Minecraft classes are transformed.
+ * Registers remapped Fabric mixin configurations with the active Mixin engine.
  *
- * <p>Note: this covers Fabric mods mixing into Minecraft/NeoForge classes
- * (loaded through ModLauncher, where the active mixin service applies them).
- * Mixins targeting classes inside the Fabric mods themselves are not yet
- * transformed, because Trinity's game class loader sits outside ModLauncher.</p>
+ * <p>Two registration paths, tried in order:</p>
+ * <ol>
+ *   <li><b>Deferred</b> (preferred): NeoForge 21.1 FML's
+ *       {@code DeferredMixinConfigRegistration.addMixinConfig} queues configs
+ *       for registration by {@code FMLMixinPlatformAgent.prepare()}, which
+ *       runs while the mixin platform initializes - before game classes load.
+ *       This is the timing that makes mixins into early-loaded targets
+ *       (TagKey, attachment internals, ...) actually apply.</li>
+ *   <li><b>Direct</b> (fallback): the previous
+ *       {@code Mixins.addConfiguration} path with the game classloader as
+ *       thread-context classloader. Works whenever this registrar runs late
+ *       but applies only to not-yet-loaded target classes.</li>
+ * </ol>
  */
 public final class FabricMixinRegistrar {
 
@@ -25,35 +36,78 @@ public final class FabricMixinRegistrar {
     public static int register(BootstrapResult result) {
         int requested = 0;
         int accepted = 0;
-        // MixinServiceModLauncher resolves config resources through the thread
-        // context classloader; Trinity's remapped mod jars are only visible to
-        // Trinity's game class loader, so it must be the TCCL here.
+        Set<String> configs = new LinkedHashSet<>();
+        Map<String, String> configOwner = new java.util.LinkedHashMap<>();
+        for (ModMetadata mod : result.mods()) {
+            if (mod.type() != ModType.FABRIC) {
+                continue;
+            }
+            for (String config : mod.mixinConfigs()) {
+                if (configs.add(config)) {
+                    configOwner.put(config, mod.id());
+                }
+            }
+        }
+        requested = configs.size();
+
+        // The deferred queue (DeferredMixinConfigRegistration) closes when
+        // FMLMixinPlatformAgent.prepare() runs - during mixin platform init,
+        // BEFORE any mod constructs. From mod-construction time the queue is
+        // always closed ("Too late to add mixin configs!"), so the only
+        // workable in-mod path is direct registration; early registration
+        // requires a pre-mod entrypoint (roadmap: ITransformationService).
+        boolean deferred = false;
+        if (deferred) {
+            // Deferred registration happens on FML's mixin platform agent
+            // prepare(), before game classes load; no TCCL juggling needed
+            // beyond what the agent does itself, but the resource lookup
+            // still flows through the mixin service's TCCL, so set ours.
+            ClassLoader gameClassLoader = result.classLoader();
+            ClassLoader previousTccl = Thread.currentThread().getContextClassLoader();
+            Thread.currentThread().setContextClassLoader(gameClassLoader);
+            try {
+                for (String config : configs) {
+                    try {
+                        net.neoforged.fml.loading.mixin.DeferredMixinConfigRegistration
+                            .addMixinConfig(config);
+                        accepted++;
+                        LOGGER.info("[TrinityMixin] Deferred mixin config '{}' queued",
+                            config);
+                    } catch (Throwable t) {
+                        Throwable cause = t.getCause() != null ? t.getCause() : t;
+                        LOGGER.warn("[TrinityMixin] Failed to queue mixin config '{}': {}",
+                            config, cause.toString(), cause);
+                    }
+                }
+            } finally {
+                Thread.currentThread().setContextClassLoader(previousTccl);
+            }
+            LOGGER.info("[TrinityMixin] Mixin registration (deferred): {} configuration(s) queued",
+                accepted);
+            return accepted;
+        }
+
+        // Direct fallback path.
         ClassLoader gameClassLoader = result.classLoader();
         ClassLoader previousTccl = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(gameClassLoader);
         try {
-            for (ModMetadata mod : result.mods()) {
-                if (mod.type() != ModType.FABRIC) {
-                    continue;
-                }
-                for (String config : mod.mixinConfigs()) {
-                    requested++;
-                    try {
-                        Mixins.addConfiguration(config);
-                        accepted++;
-                        LOGGER.info("[TrinityMixin] Registered mixin config '{}' from mod {}",
-                            config, mod.id());
-                    } catch (Throwable t) {
-                        Throwable cause = t.getCause() != null ? t.getCause() : t;
-                        LOGGER.warn("[TrinityMixin] Failed to register mixin config '{}' for mod {}: {}",
-                            config, mod.id(), cause.toString(), cause);
-                    }
+            for (String config : configs) {
+                try {
+                    org.spongepowered.asm.mixin.Mixins.addConfiguration(config);
+                    accepted++;
+                    LOGGER.info("[TrinityMixin] Registered mixin config '{}' from mod {}",
+                        config, configOwner.get(config));
+                } catch (Throwable t) {
+                    Throwable cause = t.getCause() != null ? t.getCause() : t;
+                    LOGGER.warn("[TrinityMixin] Failed to register mixin config '{}': {}",
+                        config, cause.toString(), cause);
                 }
             }
         } finally {
             Thread.currentThread().setContextClassLoader(previousTccl);
         }
-        LOGGER.info("[TrinityMixin] Mixin registration: {} configuration(s) requested, {} accepted",
+        LOGGER.info("[TrinityMixin] Mixin registration (direct): {} configuration(s) requested, {} accepted",
             requested, accepted);
         return accepted;
     }

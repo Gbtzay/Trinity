@@ -121,6 +121,15 @@ public final class TrinityMod {
         this.bootstrap.setRemapClasspathJars(
             org.trinityloader.runtime.neoforge.bridge.IntermediaryClasspathProvider.provide(
                 net.neoforged.fml.loading.FMLPaths.GAMEDIR.get().resolve(".trinity").resolve("cache")));
+        // Mixin audits check targets of remapped mixin classes, which end up
+        // in TWO namespaces in one jar: Type-form targets are already Mojmap
+        // (TinyRemapper remapped them), string-form targets refmap to
+        // intermediary - so the audit consults both sources.
+        var intermediaryJars = org.trinityloader.runtime.neoforge.bridge.IntermediaryClasspathProvider.provide(
+            net.neoforged.fml.loading.FMLPaths.GAMEDIR.get().resolve(".trinity").resolve("cache"));
+        var auditJars = new java.util.ArrayList<>(intermediaryJars);
+        auditJars.addAll(org.trinityloader.runtime.neoforge.bridge.GameJarLocator.locateRuntimeGameJars());
+        this.bootstrap.setRuntimeGameJars(auditJars);
 
         try {
             this.bootstrapResult = bootstrap.prepare();

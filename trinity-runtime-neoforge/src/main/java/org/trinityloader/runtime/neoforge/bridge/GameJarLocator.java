@@ -79,6 +79,36 @@ public final class GameJarLocator {
         return jars;
     }
 
+    /**
+     * Locates the runtime game jar(s) in the names the running game actually
+     * uses (modern NeoForge: Mojmap-style names). Used for pre-flight mixin
+     * audits, which check targets of ALREADY-remapped mixin classes.
+     */
+    public static List<Path> locateRuntimeGameJars() {
+        List<Path> jars = new ArrayList<>();
+        for (String probe : PROBE_CLASSES) {
+            try {
+                Class<?> clazz = Class.forName(probe, false,
+                    GameJarLocator.class.getClassLoader());
+                var codeSource = clazz.getProtectionDomain().getCodeSource();
+                if (codeSource == null) {
+                    continue;
+                }
+                URL source = codeSource.getLocation();
+                if (source == null) {
+                    continue;
+                }
+                Path file = toPlainFile(source);
+                if (file != null && Files.isRegularFile(file) && !jars.contains(file)) {
+                    jars.add(file);
+                }
+            } catch (Throwable ignored) {
+                // Probe class absent in this distribution.
+            }
+        }
+        return jars;
+    }
+
     /** Reduces file:/ and ModLauncher union:/ URLs to a plain file path. */
     private static Path toPlainFile(URL url) {
         try {

@@ -12,6 +12,7 @@ import org.objectweb.asm.tree.MethodNode;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -23,16 +24,31 @@ import java.util.Objects;
  */
 public final class MixinClassRemapper {
     private final TinyMappingIndex index;
+    /**
+     * Per-mixin-class string-target remaps extracted from the mod's refmaps
+     * (yarn -> intermediary for targets the pattern-based remapper cannot
+     * see, e.g. synthetic yarn nested classes). Key: mixin class internal
+     * name; inner map: original string -> replacement.
+     */
+    private Map<String, Map<String, String>> targetRemaps = Map.of();
 
     public MixinClassRemapper(TinyMappingIndex index) {
         this.index = Objects.requireNonNull(index, "index must not be null");
     }
+
+    /** Installs refmap-derived target remaps (call before remapping classes). */
+    public void setTargetRemaps(Map<String, Map<String, String>> targetRemaps) {
+        this.targetRemaps = targetRemaps == null ? Map.of() : targetRemaps;
+    }
+
+    private String currentClassName;
 
     public byte[] remap(byte[] classBytes) {
         Objects.requireNonNull(classBytes, "classBytes must not be null");
 
         ClassNode node = new ClassNode();
         new ClassReader(classBytes).accept(node, 0);
+        currentClassName = node.name;
 
         boolean changed = false;
 
@@ -123,7 +139,21 @@ public final class MixinClassRemapper {
     private Object remapSingleValue(Object value) {
         if (value instanceof String string) {
             String mapped = index.remapString(string);
-            return mapped.equals(string) ? null : mapped;
+            if (!mapped.equals(string)) {
+                return mapped;
+            }
+            // Fall back to the refmap: whole-class target strings in yarn form
+            // (e.g. net.minecraft.server.world.ServerWorld$ServerEntityHandler)
+            // carry no class_NNNN token and are invisible to the pattern-based
+            // remapper.
+            var perClass = targetRemaps.get(currentClassName);
+            if (perClass != null) {
+                String viaRefmap = perClass.get(string);
+                if (viaRefmap != null && !viaRefmap.equals(string)) {
+                    return viaRefmap.replace('/', '.').equals(string) ? viaRefmap : viaRefmap;
+                }
+            }
+            return null;
         }
         if (value instanceof org.objectweb.asm.Type type) {
             // TinyRemapper leaves annotation Type values untouched; class
