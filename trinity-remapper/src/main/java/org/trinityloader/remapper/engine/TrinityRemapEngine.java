@@ -84,7 +84,11 @@ public class TrinityRemapEngine implements RemapCacheManager.RemapperAction {
         try (OutputConsumerPath outputConsumer = new OutputConsumerPath.Builder(output)
                 .assumeArchive(true)
                 .build()) {
-            outputConsumer.addNonClassFiles(input, NonClassCopyMode.UNCHANGED, remapper);
+            // FIX_META_INF strips signature digests and .SF/.RSA files from the
+            // copied manifest: remapped class bytes break signed-jar digests,
+            // and the JVM then refuses to load any class from the output jar
+            // (SHA-256 digest error).
+            outputConsumer.addNonClassFiles(input, NonClassCopyMode.FIX_META_INF, remapper);
             remapper.readInputs(input);
             remapper.apply(outputConsumer);
         } finally {

@@ -56,26 +56,38 @@ public class BuiltinMappingResolver {
             try (InputStream is = stream) {
                 Path tempDir = Path.of(System.getProperty("java.io.tmpdir"), "trinity", "mappings");
                 Files.createDirectories(tempDir);
-                // Size-suffixed name so updated embedded mappings are re-extracted
-                // instead of being shadowed by a stale temp file.
-                long resourceSize = is.available();
+                // Content-hash-suffixed name so updated embedded mappings are
+                // re-extracted even when their byte size is unchanged.
+                java.security.MessageDigest digest =
+                    java.security.MessageDigest.getInstance("SHA-256");
+                Path uniqueTemp = Files.createTempFile(tempDir, "mapping-", ".tmp");
+                try (var out = Files.newOutputStream(uniqueTemp)) {
+                    byte[] buffer = new byte[65536];
+                    int read;
+                    while ((read = is.read(buffer)) != -1) {
+                        digest.update(buffer, 0, read);
+                        out.write(buffer, 0, read);
+                    }
+                }
+                String contentHash = java.util.HexFormat.of().formatHex(
+                    digest.digest()).substring(0, 16);
                 Path target = tempDir.resolve(
-                    version + "-" + resourceSize + "-" + lastSegment(resourceName));
+                    version + "-" + contentHash + "-" + lastSegment(resourceName));
                 if (!Files.exists(target)) {
-                    // Copy via a unique temp file then move: on Windows two
-                    // threads copying into the same target collide.
-                    Path uniqueTemp = Files.createTempFile(tempDir, "mapping-", ".tmp");
-                    Files.copy(is, uniqueTemp, StandardCopyOption.REPLACE_EXISTING);
                     try {
                         Files.move(uniqueTemp, target,
                             StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     } catch (IOException atomicFailed) {
                         Files.move(uniqueTemp, target, StandardCopyOption.REPLACE_EXISTING);
                     }
+                } else {
+                    Files.deleteIfExists(uniqueTemp);
                 }
                 EXTRACTED_CACHE.put(version, target);
                 lastSignature = signatureOf(target);
                 return target;
+            } catch (java.security.NoSuchAlgorithmException e) {
+                throw new IOException("SHA-256 unavailable", e);
             }
         }
     }

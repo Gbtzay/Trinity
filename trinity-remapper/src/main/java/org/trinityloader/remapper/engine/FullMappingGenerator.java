@@ -209,12 +209,20 @@ public final class FullMappingGenerator {
                     case "METHOD" -> {
                         // METHOD officialOwner officialDesc officialName intermediaryName
                         if (tokens.length >= 5) {
-                            out.methods.put(key(slashed(tokens[1]), tokens[3], tokens[2]), tokens[4]);
+                            String owner = slashed(tokens[1]);
+                            // Unobfuscated classes have no CLASS row (Fabric's
+                            // intermediary only assigns IDs to obfuscated
+                            // classes); their official name IS their
+                            // intermediary name, so register the identity.
+                            out.classes.putIfAbsent(owner, owner);
+                            out.methods.put(key(owner, tokens[3], tokens[2]), tokens[4]);
                         }
                     }
                     case "FIELD" -> {
                         if (tokens.length >= 5) {
-                            out.fields.put(key(slashed(tokens[1]), tokens[3], tokens[2]), tokens[4]);
+                            String owner = slashed(tokens[1]);
+                            out.classes.putIfAbsent(owner, owner);
+                            out.fields.put(key(owner, tokens[3], tokens[2]), tokens[4]);
                         }
                     }
                     default -> { /* unknown rows ignored */ }
