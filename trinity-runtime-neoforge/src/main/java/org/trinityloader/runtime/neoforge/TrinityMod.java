@@ -107,22 +107,28 @@ public final class TrinityMod {
                 .getOrExtractMapping(TrinityBootstrap.DEFAULT_MINECRAFT_VERSION);
             var mappingIndex = org.trinityloader.remapper.mixin.TinyMappingIndex.load(mapping);
             var entries = new java.util.ArrayList<org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl.ModEntry>();
+            // modId -> entrypoint key -> declarations, for FabricLoader
+            // .getEntrypoints("jade"/"modmenu"/...) lookups mods perform for
+            // their own plugin systems.
+            var entrypointsByMod = new java.util.LinkedHashMap<String, java.util.Map<String, java.util.List<String>>>();
             // Trinity itself is a mod from the mods' point of view (loaded by
             // FML, not by Trinity's own discovery), but FabricLoader.isModLoaded
             // must report it.
             entries.add(new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl.ModEntry(
                 TrinityMod.MOD_ID, "Trinity Unified Mod Loader", TrinityBootstrap.DEFAULT_TRINITY_VERSION,
                 net.neoforged.fml.loading.FMLPaths.MODSDIR.get()));
-            bootstrapResult.mods().stream()
-                .map(mod -> new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl.ModEntry(
+            bootstrapResult.mods().forEach(mod -> {
+                entries.add(new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl.ModEntry(
                     mod.id(),
                     mod.name(),
                     mod.version(),
-                    mod.sourceFile() == null ? null : mod.sourceFile().getParent()))
-                .forEach(entries::add);
+                    mod.sourceFile() == null ? null : mod.sourceFile().getParent()));
+                entrypointsByMod.put(mod.id(), mod.lifecycleEntrypoints());
+            });
             net.fabricmc.loader.api.FabricLoader.setInstance(
                 new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl(
-                    envType, gameDirForLoader(), entries, mappingIndex));
+                    envType, gameDirForLoader(), entries, mappingIndex,
+                    java.util.Map.copyOf(entrypointsByMod), bootstrapResult.classLoader()));
             LOGGER.info("[Trinity] FabricLoader shim installed ({} mod containers)", entries.size());
         } catch (Exception e) {
             LOGGER.error("[Trinity] FabricLoader shim installation failed: {}", e.getMessage(), e);
@@ -207,6 +213,8 @@ public final class TrinityMod {
     private void onServerStarted(ServerStartedEvent event) {
         bootstrapResult.lifecycle().fire(TrinityPhase.P5_GAME_READY, bootstrapResult.context());
         LOGGER.info("[Trinity] P5_GAME_READY");
+        // Late listener-failure degradations are summarized by the event
+        // bridge after the final fabric dispatch.
     }
 
     /**
@@ -225,5 +233,8 @@ public final class TrinityMod {
         for (String detail : org.trinityloader.core.TrinityDegradations.details()) {
             LOGGER.warn("[Trinity] degraded: {}", detail);
         }
+        // Late degradations (SERVER_STARTED listeners) are printed as an
+        // incremental tail by the event bridge.
+        org.trinityloader.runtime.neoforge.bridge.NeoForgeEventBridge.syncDegradationCursor();
     }
 }

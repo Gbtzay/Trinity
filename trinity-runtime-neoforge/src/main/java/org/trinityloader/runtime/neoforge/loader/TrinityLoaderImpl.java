@@ -31,9 +31,22 @@ public final class TrinityLoaderImpl implements FabricLoader {
     private final Map<String, ModContainer> containers;
     private final MappingResolver mappingResolver;
     private final ObjectShare objectShare = ObjectShare.empty();
+    /** modId -> entrypoint key -> entrypoint declarations (may be Class::method). */
+    private final Map<String, Map<String, List<String>>> entrypointsByMod;
+    /** Classloader that can see the remapped mod classes (Trinity's game loader). */
+    private final ClassLoader entrypointClassLoader;
+    /** Instantiated third-party entrypoints, keyed by modId::key::declaration. */
+    private final Map<String, Object> entrypointInstances = new java.util.concurrent.ConcurrentHashMap<>();
 
     public TrinityLoaderImpl(EnvType envType, Path gameDir, List<ModEntry> mods,
                              TinyMappingIndex mappingIndex) {
+        this(envType, gameDir, mods, mappingIndex, Map.of(), TrinityLoaderImpl.class.getClassLoader());
+    }
+
+    public TrinityLoaderImpl(EnvType envType, Path gameDir, List<ModEntry> mods,
+                             TinyMappingIndex mappingIndex,
+                             Map<String, Map<String, List<String>>> entrypointsByMod,
+                             ClassLoader entrypointClassLoader) {
         this.envType = Objects.requireNonNull(envType, "envType");
         this.gameDir = Objects.requireNonNull(gameDir, "gameDir").toAbsolutePath().normalize();
         this.containers = new LinkedHashMap<>();
@@ -42,25 +55,86 @@ public final class TrinityLoaderImpl implements FabricLoader {
         }
         this.mappingResolver = new TrinityMappingResolver(
             Objects.requireNonNull(mappingIndex, "mappingIndex"));
+        this.entrypointsByMod = Map.copyOf(entrypointsByMod);
+        this.entrypointClassLoader = Objects.requireNonNull(entrypointClassLoader, "entrypointClassLoader");
     }
 
     @Override
     public <T> List<T> getEntrypoints(String key, Class<T> type) {
-        // Entrypoint instantiation is owned by Trinity's lifecycle manager;
-        // exposing the raw instance list is not needed by current shims.
-        return List.of();
+        List<T> out = new java.util.ArrayList<>();
+        for (var modEntry : entrypointsByMod.entrySet()) {
+            for (String declaration : modEntry.getValue().getOrDefault(key, List.of())) {
+                Object instance = instantiateEntrypoint(modEntry.getKey(), key, declaration);
+                if (instance != null && type.isInstance(instance)) {
+                    out.add(type.cast(instance));
+                }
+            }
+        }
+        return out;
     }
 
     @Override
     public <T> List<EntrypointContainer<T>> getEntrypointContainers(String key, Class<T> type) {
-        return List.of();
+        List<EntrypointContainer<T>> out = new java.util.ArrayList<>();
+        for (var modEntry : entrypointsByMod.entrySet()) {
+            ModContainer provider = containers.get(modEntry.getKey());
+            if (provider == null) {
+                continue;
+            }
+            for (String declaration : modEntry.getValue().getOrDefault(key, List.of())) {
+                Object instance = instantiateEntrypoint(modEntry.getKey(), key, declaration);
+                if (instance != null && type.isInstance(instance)) {
+                    ModContainer container = provider;
+                    out.add(new EntrypointContainer<>() {
+                        @Override
+                        @SuppressWarnings("unchecked")
+                        public T getEntrypoint() {
+                            return (T) instance;
+                        }
+
+                        @Override
+                        public ModContainer getProvider() {
+                            return container;
+                        }
+                    });
+                }
+            }
+        }
+        return out;
     }
 
     @Override
     public <T> void invokeEntrypoints(String key, Class<T> type,
                                       java.util.function.Consumer<? super T> invoker) {
-        // Lifecycle dispatch is handled by FabricLifecycleManager.
+        getEntrypoints(key, type).forEach(invoker);
     }
+
+    /**
+     * Loads and instantiates one declared entrypoint (constructor or
+     * {@code Class::method} form), caching per declaration. Failures degrade
+     * to a skipped entry (recorded by the caller-facing degradations log).
+     */
+    private Object instantiateEntrypoint(String modId, String key, String declaration) {
+        String cacheKey = modId + "::" + key + "::" + declaration;
+        return entrypointInstances.computeIfAbsent(cacheKey, k -> {
+            try {
+                if (declaration.contains("::")) {
+                    int sep = declaration.indexOf("::");
+                    Class<?> clazz = entrypointClassLoader.loadClass(declaration.substring(0, sep));
+                    return clazz.getDeclaredMethod(declaration.substring(sep + 2));
+                }
+                Class<?> clazz = entrypointClassLoader.loadClass(declaration);
+                return clazz.getDeclaredConstructor().newInstance();
+            } catch (Throwable t) {
+                org.trinityloader.core.TrinityDegradations.record(
+                    "entrypoint-lookup " + declaration + " (" + key + " of " + modId + ")", t);
+                // Mark as absent so computeIfAbsent does not retry every lookup.
+                return ABSENT;
+            }
+        });
+    }
+
+    private static final Object ABSENT = new Object();
 
     @Override
     public ObjectShare getObjectShare() {

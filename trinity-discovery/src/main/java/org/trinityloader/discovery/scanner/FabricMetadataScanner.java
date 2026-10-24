@@ -81,19 +81,21 @@ public class FabricMetadataScanner {
         if (json.has("entrypoints")) {
             JsonElement epElement = json.get("entrypoints");
             if (epElement.isJsonObject()) {
-                // Only Fabric's lifecycle keys dispatch through Trinity's
-                // lifecycle; third-party keys (e.g. "modmenu") reference APIs
-                // that may not be present and are intentionally skipped.
+                // All keys are collected keyed: lifecycle dispatch consumes
+                // only main/client/server, while third-party keys (e.g.
+                // "jade", "modmenu") serve FabricLoader.getEntrypoints lookups
+                // performed by the owning mod's plugin system.
                 for (Map.Entry<String, JsonElement> epEntry : epElement.getAsJsonObject().entrySet()) {
                     String key = epEntry.getKey();
-                    if (!key.equals(ModMetadata.KEY_MAIN) && !key.equals(ModMetadata.KEY_CLIENT)
-                        && !key.equals(ModMetadata.KEY_SERVER)) {
-                        continue;
-                    }
                     List<String> classes = new ArrayList<>();
                     collectEntrypoints(epEntry.getValue(), classes);
-                    entrypointsByKey.put(key, classes);
-                    entrypoints.addAll(classes);
+                    if (!classes.isEmpty()) {
+                        entrypointsByKey.put(key, classes);
+                        if (key.equals(ModMetadata.KEY_MAIN) || key.equals(ModMetadata.KEY_CLIENT)
+                            || key.equals(ModMetadata.KEY_SERVER)) {
+                            entrypoints.addAll(classes);
+                        }
+                    }
                 }
             } else if (epElement.isJsonArray()) {
                 collectEntrypoints(epElement, entrypoints);

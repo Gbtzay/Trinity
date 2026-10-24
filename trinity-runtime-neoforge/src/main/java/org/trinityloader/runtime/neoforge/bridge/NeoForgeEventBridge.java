@@ -28,6 +28,17 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  */
 public final class NeoForgeEventBridge {
 
+    private static final org.slf4j.Logger LOGGER =
+        org.slf4j.LoggerFactory.getLogger("Trinity");
+
+    /** Degradations already printed by an earlier summary (P4). */
+    private static volatile int degradationsPrinted;
+
+    /** Marks everything recorded so far as printed (called by the P4 summary). */
+    public static void syncDegradationCursor() {
+        degradationsPrinted = org.trinityloader.core.TrinityDegradations.count();
+    }
+
     private NeoForgeEventBridge() {}
 
     public static void registerAll() {
@@ -97,6 +108,17 @@ public final class NeoForgeEventBridge {
 
     private static void onServerStarted(ServerStartedEvent event) {
         ServerLifecycleEvents.SERVER_STARTED.invoker().onServerStarted(event.getServer());
+        // After the last fabric listener dispatch of the launch: surface
+        // degradations that surfaced later than the P4 summary.
+        var details = org.trinityloader.core.TrinityDegradations.details();
+        for (int i = degradationsPrinted; i < details.size(); i++) {
+            LOGGER.warn("[Trinity] degraded: {}", details.get(i));
+        }
+        int total = org.trinityloader.core.TrinityDegradations.count();
+        if (total > degradationsPrinted) {
+            LOGGER.warn("[Trinity] Fabric shim degradations total: {} (isolated; launch continued)", total);
+        }
+        degradationsPrinted = total;
     }
 
     private static void onServerStopping(ServerStoppingEvent event) {
