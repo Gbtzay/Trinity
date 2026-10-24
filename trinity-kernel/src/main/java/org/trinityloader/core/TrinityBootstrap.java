@@ -341,8 +341,12 @@ public final class TrinityBootstrap {
                 return List.of(fabric.get());
             }
             return tomlScanner.scan(jar);
-        } catch (Exception e) {
-            System.err.println("[Trinity] Failed to scan mod: " + jar + " - " + e.getMessage());
+        } catch (Exception | LinkageError e) {
+            // LinkageError: a production runtime mod may lack an optional
+            // scanner dependency (e.g. tomlj when no NeoForge-side mods exist);
+            // the jar simply yields no mod.
+            System.err.println("[Trinity] Failed to scan mod: " + jar + " - " + e);
+            TrinityDegradations.record("mod-scan " + jar.getFileName(), e);
             return List.of();
         }
     }

@@ -187,8 +187,37 @@ tasks.register("trinityFatRuntimeMod", Jar) {
     archiveBaseName.set("trinity-runtime")
     archiveClassifier.set("all")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes["FMLModType"] = "GAMELIBRARY"
+        attributes["Implementation-Version"] = project.version
+    }
     from(sourceSets.main.output)
+    // Intermediary->Mojmap mapping tables: the runtime remaps Fabric mods on
+    // first launch, and a production install has no other source for them.
+    from(project(":trinity-remapper").sourceSets.main.output) {
+        include("mappings/**")
+    }
+    // Whitelist approach: only Trinity-owned libraries are bundled. The game
+    // and NeoForge itself supply everything else at runtime - bundling game
+    // classes, vanilla assets or FML/NeoForge packages collides with the
+    // module path (--add-modules ALL-MODULE-PATH resolves duplicates as
+    // ResolutionException, e.g. nashorn, mergetool).
     from({ configurations.runtimeClasspath.filter { it.name.endsWith(".jar") }.collect { zipTree(it) } }) {
+        // Trinity's own packages plus the Fabric API annotation/contract
+        // classes (net.fabricmc.api.EnvType, ModInitializer, ...) the runtime
+        // compiles against: unlike dev, a production game install does not
+        // provide fabric-loader, so these must ship inside the runtime mod.
+        // sponge-mixin/fabric-mappingio/gson are NOT bundled - the game class
+        // path already carries them, and duplicates break module resolution.
+        // The game provides: gson, asm (FML layer), sponge-mixin, nashorn,
+        // slf4j/log4j, tomlj+antlr (installed to libraries/ by the production
+        // installer and referenced by the profile). Everything else Trinity
+        // needs at runtime must ship here: tiny-remapper + mapping-io and the
+        // Fabric API contract classes.
+        include("org/trinityloader/**", "net/fabricmc/api/**",
+            "net/fabricmc/tinyremapper/**", "net/fabricmc/mappingio/**")
+        // Trinity's own services keep their registrations; the mixin service
+        // must stay with FML's engine.
         exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
         exclude("module-info.class")
         exclude("META-INF/services/org.spongepowered.asm.service.IMixinService")
