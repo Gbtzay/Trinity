@@ -38,4 +38,39 @@ public class VersionRangeTest {
         VersionRange ge = VersionRange.parse(">=1.21.0");
         assertThat(ge.matches(null)).isFalse();
     }
+
+    @Test
+    void testSpaceSeparatedConjunction() {
+        // FerriteCore-style constraint: both clauses must hold.
+        VersionRange range = VersionRange.parse(">=1.21.1 <1.22");
+        assertThat(range.matches("1.21.1")).isTrue();
+        assertThat(range.matches("1.21.4")).isTrue();
+        assertThat(range.matches("1.22.0")).isFalse();
+        assertThat(range.matches("1.20.1")).isFalse();
+    }
+
+    @Test
+    void testJavaDependencyConstraint() {
+        assertThat(VersionRange.parse(">=21").matches("24")).isTrue();
+        assertThat(VersionRange.parse(">=21").matches("17")).isFalse();
+        assertThat(VersionRange.parse(">=17").matches("21.0.3")).isTrue();
+    }
+
+    @Test
+    void testComponentWildcardsAndCaretTilde() {
+        assertThat(VersionRange.parse("1.21.x").matches("1.21.5")).isTrue();
+        assertThat(VersionRange.parse("1.21.x").matches("1.22.0")).isFalse();
+        assertThat(VersionRange.parse("~1.21.1").matches("1.21.9")).isTrue();
+        assertThat(VersionRange.parse("~1.21.1").matches("1.22.0")).isFalse();
+        assertThat(VersionRange.parse("^1.21").matches("1.23.4")).isTrue();
+        assertThat(VersionRange.parse("^1.21").matches("2.0.0")).isFalse();
+    }
+
+    @Test
+    void testLessOrEqualAndStrict() {
+        assertThat(VersionRange.parse("<=1.21.1").matches("1.21.1")).isTrue();
+        assertThat(VersionRange.parse("<=1.21.1").matches("1.21.2")).isFalse();
+        assertThat(VersionRange.parse("<1.22").matches("1.21.9")).isTrue();
+        assertThat(VersionRange.parse("<1.21.1").matches("1.21.1")).isFalse();
+    }
 }

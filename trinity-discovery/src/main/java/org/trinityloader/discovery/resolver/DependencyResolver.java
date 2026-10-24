@@ -16,6 +16,9 @@ public class DependencyResolver {
         virtualProviders.put("fabric-api", "0.102.0+1.21.1");
         virtualProviders.put("neoforge", "21.1.65");
         virtualProviders.put("forge", "51.0.33");
+        // Most real mods declare a "java" dependency (e.g. ">=21"); provide
+        // the running JVM's feature version so they are not pruned.
+        virtualProviders.put("java", String.valueOf(Runtime.version().feature()));
     }
 
     public Map<String, String> getVirtualProviders() {
