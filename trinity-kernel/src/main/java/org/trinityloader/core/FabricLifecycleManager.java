@@ -50,7 +50,10 @@ public class FabricLifecycleManager {
                 return;
             }
             try {
-                if (instance instanceof ModInitializer initializer) {
+                if (instance instanceof Method staticInit) {
+                    // Class::method entrypoint form (e.g. NetworkingImpl::init).
+                    staticInit.invoke(null);
+                } else if (instance instanceof ModInitializer initializer) {
                     initializer.onInitialize();
                 } else {
                     invokeMethodIfExists(instance, "onInitialize");
@@ -85,13 +88,17 @@ public class FabricLifecycleManager {
         }
         try {
             if (envType == EnvType.CLIENT) {
-                if (instance instanceof ClientModInitializer clientInit) {
+                if (instance instanceof Method staticInit) {
+                    staticInit.invoke(null);
+                } else if (instance instanceof ClientModInitializer clientInit) {
                     clientInit.onInitializeClient();
                 } else {
                     invokeMethodIfExists(instance, "onInitializeClient");
                 }
             } else {
-                if (instance instanceof DedicatedServerModInitializer serverInit) {
+                if (instance instanceof Method staticInit) {
+                    staticInit.invoke(null);
+                } else if (instance instanceof DedicatedServerModInitializer serverInit) {
                     serverInit.onInitializeServer();
                 } else {
                     invokeMethodIfExists(instance, "onInitializeServer");
@@ -123,14 +130,24 @@ public class FabricLifecycleManager {
             return cached;
         }
         try {
-            Class<?> clazz = classLoader.loadClass(entrypoint);
-            Object instance = clazz.getDeclaredConstructor().newInstance();
-            instances.put(entrypoint, instance);
-            return instance;
+            Object target;
+            if (entrypoint.contains("::")) {
+                // Fabric's Class::method entrypoint form: a static no-arg
+                // method invoked instead of a constructor.
+                int sep = entrypoint.indexOf("::");
+                Class<?> clazz = classLoader.loadClass(entrypoint.substring(0, sep));
+                target = clazz.getMethod(entrypoint.substring(sep + 2));
+            } else {
+                Class<?> clazz = classLoader.loadClass(entrypoint);
+                target = clazz.getDeclaredConstructor().newInstance();
+            }
+            instances.put(entrypoint, target);
+            return target;
         } catch (Exception | LinkageError e) {
             // LinkageError covers entrypoints that reference APIs absent in
             // this environment (e.g. client classes on a dedicated server).
             System.err.println("[Trinity] Failed to instantiate Fabric entrypoint " + entrypoint + ": " + e);
+            TrinityDegradations.record("entrypoint-load " + entrypoint, e);
             return null;
         }
     }
@@ -148,5 +165,6 @@ public class FabricLifecycleManager {
         System.err.println("[Trinity] Failed to invoke " + method + " on Fabric entrypoint "
             + entrypoint + ": " + e);
         e.printStackTrace();
+        TrinityDegradations.record("entrypoint " + entrypoint + "." + method, e);
     }
 }

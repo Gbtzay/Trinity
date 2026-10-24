@@ -128,4 +128,38 @@ public class FabricLifecycleManagerTest {
         assertThat(COMMON_INITIALIZED.get()).isTrue();
         assertThat(CLIENT_INITIALIZED.get()).isTrue();
     }
+
+    public static class StaticInitMod {
+        public static volatile boolean STATIC_INVOKED = false;
+
+        public static void init() {
+            STATIC_INVOKED = true;
+        }
+    }
+
+    @Test
+    void testClassMethodReferenceEntrypoint() {
+        StaticInitMod.STATIC_INVOKED = false;
+        TrinityDegradations.reset();
+
+        TrinityClassLoader classLoader = new TrinityClassLoader(new URL[0], getClass().getClassLoader());
+        FabricLifecycleManager lifecycleManager = new FabricLifecycleManager(classLoader);
+
+        ModMetadata mod = new ModMetadata(
+                "static_mod",
+                "Static Mod",
+                "1.0.0",
+                ModType.FABRIC,
+                Path.of("static.jar"),
+                List.of(StaticInitMod.class.getName() + "::init"),
+                List.of(),
+                Map.of()
+        );
+
+        lifecycleManager.initializeMods(List.of(mod), EnvType.SERVER);
+
+        assertThat(StaticInitMod.STATIC_INVOKED).isTrue();
+        assertThat(TrinityDegradations.details().stream()
+            .noneMatch(d -> d.contains(StaticInitMod.class.getName()))).isTrue();
+    }
 }
