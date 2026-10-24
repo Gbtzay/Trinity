@@ -11,3 +11,4 @@ trinity-runtime-neoforge/run-server/
 .mixin.out/
 run-client/
 trinity-runtime-neoforge/run-client/
+trinity-remapper/build/mapping-cache/

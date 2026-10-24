@@ -10,15 +10,20 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Resolves and extracts embedded Tiny mapping tables from classpath resources.
+ * The full intermediary-to-Mojmap mapping (generated at build time from
+ * Fabric's intermediary plus Mojang's official mappings) is preferred; the
+ * small hand-maintained subset remains as the offline fallback.
  */
 public class BuiltinMappingResolver {
     private static final Map<String, Path> EXTRACTED_CACHE = new ConcurrentHashMap<>();
+    private static volatile String lastSignature;
 
     public static Path getOrExtractMapping(String mcVersion) throws IOException {
         String customPath = System.getProperty("trinity.mappings");
         if (customPath != null && !customPath.isBlank()) {
             Path p = Path.of(customPath);
             if (Files.exists(p)) {
+                lastSignature = signatureOf(p);
                 return p;
             }
         }
@@ -29,11 +34,11 @@ public class BuiltinMappingResolver {
             return cached;
         }
 
-        String resourceName = "mappings/" + version + "-intermediary-to-mojmap.tiny";
+        // Prefer the full generated mapping, fall back to the embedded subset.
+        String resourceName = "mappings/" + version + "-intermediary-to-mojmap-full.tiny";
         InputStream stream = BuiltinMappingResolver.class.getClassLoader().getResourceAsStream(resourceName);
         if (stream == null) {
-            // Fallback to default 1.21.1 resource
-            resourceName = "mappings/1.21.1-intermediary-to-mojmap.tiny";
+            resourceName = "mappings/" + version + "-intermediary-to-mojmap.tiny";
             stream = BuiltinMappingResolver.class.getClassLoader().getResourceAsStream(resourceName);
         }
 
@@ -41,17 +46,60 @@ public class BuiltinMappingResolver {
             throw new IOException("Cannot locate builtin mapping resource for version: " + version);
         }
 
-        try (InputStream is = stream) {
-            Path tempDir = Path.of(System.getProperty("java.io.tmpdir"), "trinity", "mappings");
-            Files.createDirectories(tempDir);
-            // Size-suffixed name so updated embedded mappings are re-extracted
-            // instead of being shadowed by a stale temp file.
-            long resourceSize = is.available();
-            Path target = tempDir.resolve(version + "-" + resourceSize + "-intermediary-to-mojmap.tiny");
-
-            Files.copy(is, target, StandardCopyOption.REPLACE_EXISTING);
-            EXTRACTED_CACHE.put(version, target);
-            return target;
+        synchronized (EXTRACTED_CACHE) {
+            // Re-check after acquiring the lock: a concurrent caller may have
+            // completed the extraction meanwhile.
+            cached = EXTRACTED_CACHE.get(version);
+            if (cached != null && Files.exists(cached)) {
+                return cached;
+            }
+            try (InputStream is = stream) {
+                Path tempDir = Path.of(System.getProperty("java.io.tmpdir"), "trinity", "mappings");
+                Files.createDirectories(tempDir);
+                // Size-suffixed name so updated embedded mappings are re-extracted
+                // instead of being shadowed by a stale temp file.
+                long resourceSize = is.available();
+                Path target = tempDir.resolve(
+                    version + "-" + resourceSize + "-" + lastSegment(resourceName));
+                if (!Files.exists(target)) {
+                    // Copy via a unique temp file then move: on Windows two
+                    // threads copying into the same target collide.
+                    Path uniqueTemp = Files.createTempFile(tempDir, "mapping-", ".tmp");
+                    Files.copy(is, uniqueTemp, StandardCopyOption.REPLACE_EXISTING);
+                    try {
+                        Files.move(uniqueTemp, target,
+                            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException atomicFailed) {
+                        Files.move(uniqueTemp, target, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+                EXTRACTED_CACHE.put(version, target);
+                lastSignature = signatureOf(target);
+                return target;
+            }
         }
+    }
+
+    private static String lastSegment(String resourceName) {
+        int slash = resourceName.lastIndexOf('/');
+        return slash >= 0 ? resourceName.substring(slash + 1) : resourceName;
+    }
+
+    private static String signatureOf(Path file) {
+        try {
+            return Files.size(file) + "-" + Files.getLastModifiedTime(file).toMillis();
+        } catch (IOException e) {
+            return "unknown";
+        }
+    }
+
+    /**
+     * Identity of the mapping the resolver last handed out. Feeding this into
+     * the remap cache version invalidates cached artifacts when the mapping
+     * changes (for example after a regeneration with updated inputs).
+     */
+    public static String mappingSignature() {
+        String signature = lastSignature;
+        return signature == null ? "unresolved" : signature;
     }
 }

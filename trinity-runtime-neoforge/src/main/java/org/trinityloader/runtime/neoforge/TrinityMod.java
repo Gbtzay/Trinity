@@ -85,6 +85,10 @@ public final class TrinityMod {
         // loader on the TRANSFORMER loader this mod runs in, not the bootstrap
         // layer that hosts the Trinity libraries.
         this.bootstrap.setParentClassLoader(TrinityMod.class.getClassLoader());
+        // The remapper needs the game jar materialized to apply member
+        // mappings (class-name-only references are not enough).
+        this.bootstrap.setRemapClasspathJars(
+            org.trinityloader.runtime.neoforge.bridge.GameJarLocator.locate());
 
         try {
             this.bootstrapResult = bootstrap.prepare();

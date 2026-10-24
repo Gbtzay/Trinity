@@ -61,9 +61,12 @@ public final class MixinFixtureGenerator {
         value.visitEnd();
         mixin.visitEnd();
 
-        // Shadow of ItemStack.count, written in intermediary form; proves the
-        // member rename pass of MixinClassRemapper.
-        FieldVisitor shadow = writer.visitField(Opcodes.ACC_PRIVATE, "field_7799", "I", null, null);
+        // Shadow of the real ItemStack.CODEC (field_24671), a genuine 1.21.1
+        // intermediary field. The previously used field_7799/count pair was a
+        // stale mapping - count became a data component in 1.20.5+.
+        FieldVisitor shadow = writer.visitField(
+            Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
+            "field_24671", "Lcom/mojang/serialization/Codec;", null, null);
         shadow.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", true).visitEnd();
         shadow.visitEnd();
 
@@ -103,9 +106,8 @@ public final class MixinFixtureGenerator {
         handler.visitMethodInsn(Opcodes.INVOKEINTERFACE, "org/slf4j/Logger", "info",
             "(Ljava/lang/String;)V", true);
         handler.visitLabel(done);
-        // Touch the shadow field: proves the merge resolved it against ItemStack.count.
-        handler.visitVarInsn(Opcodes.ALOAD, 0);
-        handler.visitFieldInsn(Opcodes.GETFIELD, MIXIN_CLASS, "field_7799", "I");
+        // Touch the shadow field: proves the merge resolved it against ItemStack.CODEC.
+        handler.visitFieldInsn(Opcodes.GETSTATIC, MIXIN_CLASS, "field_24671", "Lcom/mojang/serialization/Codec;");
         handler.visitInsn(Opcodes.POP);
         handler.visitInsn(Opcodes.RETURN);
         handler.visitMaxs(0, 0);

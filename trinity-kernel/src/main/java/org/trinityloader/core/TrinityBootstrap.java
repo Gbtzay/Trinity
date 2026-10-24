@@ -49,6 +49,7 @@ public final class TrinityBootstrap {
     private final AccessWidenerProcessor accessWidenerProcessor = new AccessWidenerProcessor();
     private final List<RuntimeAdapter> runtimeAdapters = new ArrayList<>();
     private Predicate<ModMetadata> classpathFilter = mod -> true;
+    private List<Path> remapClasspathJars = List.of();
     private ClassLoader parentClassLoader = TrinityBootstrap.class.getClassLoader();
 
     /**
@@ -60,6 +61,14 @@ public final class TrinityBootstrap {
     public void setParentClassLoader(ClassLoader parentClassLoader) {
         this.parentClassLoader = Objects.requireNonNull(parentClassLoader,
             "parentClassLoader must not be null");
+    }
+
+    /**
+     * Game jars for the remapper's classpath (member mappings only apply to
+     * classes TinyRemapper can resolve; see TrinityRemapEngine.withClasspathJars).
+     */
+    public void setRemapClasspathJars(List<Path> jars) {
+        this.remapClasspathJars = jars == null ? List.of() : List.copyOf(jars);
     }
 
     /** Restricts which resolved mods are added to Trinity's own class loader. */
@@ -124,8 +133,11 @@ public final class TrinityBootstrap {
             new DependencyResolver(trinityVersion, minecraftVersion).resolve(rawMods);
 
         TrinityClassLoader classLoader = new TrinityClassLoader(new URL[0], parentClassLoader);
-        RemapCacheManager remapCache = new RemapCacheManager(cacheDir, trinityVersion);
-        TrinityRemapEngine remapEngine = new TrinityRemapEngine();
+        // Cache identity includes the mapping signature so regenerated
+        // mappings invalidate stale remapped jars automatically.
+        RemapCacheManager remapCache = new RemapCacheManager(cacheDir,
+            trinityVersion + "+" + org.trinityloader.remapper.engine.BuiltinMappingResolver.mappingSignature());
+        TrinityRemapEngine remapEngine = new TrinityRemapEngine().withClasspathJars(remapClasspathJars);
         List<Path> classpathJars = new ArrayList<>();
 
         for (ModMetadata mod : resolved) {

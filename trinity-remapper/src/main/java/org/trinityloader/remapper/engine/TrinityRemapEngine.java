@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * Bytecode remapping engine integrating TinyRemapper.
@@ -29,10 +30,22 @@ public class TrinityRemapEngine implements RemapCacheManager.RemapperAction {
         this(mappingsPath, "intermediary", "named");
     }
 
+    private List<Path> classpathJars = List.of();
+
     public TrinityRemapEngine(Path mappingsPath, String fromNamespace, String toNamespace) {
         this.mappingsPath = mappingsPath;
         this.fromNamespace = fromNamespace;
         this.toNamespace = toNamespace;
+    }
+
+    /**
+     * Jars materializing the referenced classes (the game jar). TinyRemapper
+     * only applies member mappings to classes it can resolve; class-name-only
+     * references remap, but method/field calls need the owner materialized.
+     */
+    public TrinityRemapEngine withClasspathJars(List<Path> jars) {
+        this.classpathJars = jars == null ? List.of() : List.copyOf(jars);
+        return this;
     }
 
     @Override
@@ -56,13 +69,18 @@ public class TrinityRemapEngine implements RemapCacheManager.RemapperAction {
             return;
         }
 
-        IMappingProvider mappingProvider = TinyUtils.createTinyMappingProvider(effectiveMapping, fromNamespace, toNamespace);
+        IMappingProvider mappingProvider = new TinyFileMappingProvider(effectiveMapping);
         TinyRemapper remapper = TinyRemapper.newRemapper()
                 .withMappings(mappingProvider)
                 .ignoreConflicts(true)
                 .resolveMissing(true)
                 .build();
 
+        for (Path jar : classpathJars) {
+            if (Files.isRegularFile(jar)) {
+                remapper.readClassPath(jar);
+            }
+        }
         try (OutputConsumerPath outputConsumer = new OutputConsumerPath.Builder(output)
                 .assumeArchive(true)
                 .build()) {

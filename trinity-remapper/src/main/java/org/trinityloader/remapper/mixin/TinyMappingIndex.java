@@ -62,12 +62,13 @@ public final class TinyMappingIndex {
                     }
                 }
                 case "m" -> {
-                    if (tokens.length >= 4 && currentClassIntermediary != null) {
+                    // Spec row: m <intermediaryDesc> <intermediaryName> <namedName>
+                    if (tokens.length >= 4) {
                         index.methodsByIntermediary.putIfAbsent(tokens[2], unescape(tokens[3]));
                     }
                 }
                 case "f" -> {
-                    if (tokens.length >= 4 && currentClassIntermediary != null) {
+                    if (tokens.length >= 4) {
                         index.fieldsByIntermediary.putIfAbsent(tokens[2], unescape(tokens[3]));
                     }
                 }

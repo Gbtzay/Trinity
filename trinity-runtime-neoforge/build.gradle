@@ -11,6 +11,7 @@ neoForge {
             type = "server"
             gameDirectory = file("run-server")
             programArguments.add("--nogui")
+            jvmArgument("-Dtrinity.intermediaryGameJars=${rootProject.projectDir}/trinity-remapper/build/mapping-cache/game-intermediary/client-intermediary.jar;${rootProject.projectDir}/trinity-remapper/build/mapping-cache/game-intermediary/server-intermediary.jar")
             jvmArgument("-Xlog:class+load=info:file=/tmp/trinity-classload.log")
             jvmArgument("-Dmixin.debug.verbose=true")
             jvmArgument("-Dmixin.debug.export=true")
@@ -18,6 +19,7 @@ neoForge {
         create("client") {
             type = "client"
             gameDirectory = file("run-client")
+            jvmArgument("-Dtrinity.intermediaryGameJars=${rootProject.projectDir}/trinity-remapper/build/mapping-cache/game-intermediary/client-intermediary.jar")
             programArguments.add("--username")
             programArguments.add("TrinityDev")
             // Automated smoke: stop the client gracefully after load complete.
@@ -148,7 +150,7 @@ tasks.register("trinityVerifyServerLog") {
 }
 
 tasks.matching { it.name == "runServer" }.configureEach {
-    dependsOn("trinityPrepareServerRun")
+    dependsOn("trinityPrepareServerRun", ":trinity-remapper:buildIntermediaryGameJars")
     finalizedBy("trinityVerifyServerLog")
 }
 
@@ -212,6 +214,6 @@ tasks.register("trinityVerifyClientLog") {
 }
 
 tasks.matching { it.name == "runClient" }.configureEach {
-    dependsOn("trinityPrepareClientRun")
+    dependsOn("trinityPrepareClientRun", ":trinity-remapper:buildIntermediaryGameJars")
     finalizedBy("trinityVerifyClientLog")
 }
