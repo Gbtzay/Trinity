@@ -60,6 +60,11 @@ public final class TrinityMod {
         LOGGER.info("==================================================");
 
         modEventBus.addListener(this::onRegisterEvent);
+        // Functional acceptance: NeoForge GameTest registration.
+        modEventBus.addListener(
+            (net.neoforged.neoforge.event.RegisterGameTestsEvent event) ->
+                org.trinityloader.runtime.neoforge.gametest.TrinityGameTests
+                    .onRegisterGameTests(event));
         modEventBus.addListener(this::onCommonSetup);
         modEventBus.addListener(this::onClientSetup);
         modEventBus.addListener(this::onDedicatedServerSetup);

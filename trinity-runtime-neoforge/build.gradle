@@ -15,6 +15,18 @@ neoForge {
             type = "server"
             gameDirectory = file("run-server")
             programArguments.add("--nogui")
+            if (project.hasProperty("trinityGametest")) {
+                // Functional acceptance run: vanilla GameTest server. NeoForge
+                // switches on the neoforge.gameTestServer system property
+                // (Main builds a GameTestServer when it is set).
+                systemProperty("neoforge.gameTestServer", "true")
+                // Enable our test namespace (structure loading + test filter).
+                systemProperty("neoforge.enabledGameTestNamespaces", "trinity")
+                // GameTest structures load as datapack resources; run the
+                // gametest world in its own directory to avoid stale caches.
+                programArguments.add("--universe")
+                programArguments.add("gametest")
+            }
             jvmArgument("-Dtrinity.intermediaryGameJars=${rootProject.projectDir}/trinity-remapper/build/mapping-cache/game-intermediary/client-intermediary.jar;${rootProject.projectDir}/trinity-remapper/build/mapping-cache/game-intermediary/server-intermediary.jar")
             jvmArgument("-Xlog:class+load=info:file=/tmp/trinity-classload.log")
             jvmArgument("-Dmixin.debug.verbose=true")
@@ -174,9 +186,26 @@ tasks.register("trinityVerifyServerLog") {
     }
 }
 
+tasks.register("trinityVerifyGametest") {
+    group = "trinity"
+    description = "Asserts the gametest server ran the functional acceptance tests."
+    mustRunAfter(tasks.matching { it.name == "runServer" })
+    doLast {
+        def logFile = file("run-server/logs/latest.log")
+        if (!logFile.exists()) {
+            throw new GradleException("Server log not found: ${logFile}")
+        }
+        def log = logFile.getText("UTF-8")
+        if (!log.contains("All 2 required tests passed")) {
+            throw new GradleException("GameTest run FAILED - 'All 2 required tests passed' marker missing")
+        }
+        println "TRINITY GAMETEST PASSED: functional acceptance tests green."
+    }
+}
+
 tasks.matching { it.name == "runServer" }.configureEach {
     dependsOn("trinityPrepareServerRun", ":trinity-remapper:buildIntermediaryGameJars")
-    finalizedBy("trinityVerifyServerLog")
+    finalizedBy(project.hasProperty("trinityGametest") ? "trinityVerifyGametest" : "trinityVerifyServerLog")
 }
 
 // Production artifact: the runtime mod with all Trinity libraries merged into
@@ -218,7 +247,10 @@ tasks.register("trinityFatRuntimeMod", Jar) {
         // needs at runtime must ship here: tiny-remapper + mapping-io and the
         // Fabric API contract classes.
         include("org/trinityloader/**", "net/fabricmc/api/**",
-            "net/fabricmc/tinyremapper/**", "net/fabricmc/mappingio/**")
+            "net/fabricmc/tinyremapper/**", "net/fabricmc/mappingio/**",
+            // GameTest structure templates (data/<ns>/structure/...) ship
+            // with the runtime mod for functional acceptance runs.
+            "data/**")
         // Deliberately NOT bundled: tomlj. Client installs reference it via
         // the Trinity profile (launcher downloads it to the classpath), and a
         // bundled copy collides with that jar in module resolution. On
@@ -324,6 +356,10 @@ def modrinthVersions = { String projectId ->
         outputs.file(outFile)
         doLast {
             outFile.get().asFile.parentFile.mkdirs()
+            if (outFile.get().asFile.exists() && !project.hasProperty("trinityRefreshMods")) {
+                println("[RealMods] ${id}: cached copy present, skipping download")
+                return
+            }
             def versions = modrinthVersions(id)
             def primary = versions[0].files.find { it.primary } ?: versions[0].files[0]
             println("[RealMods] ${id}: ${versions[0].name}")
