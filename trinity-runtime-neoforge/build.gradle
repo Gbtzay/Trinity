@@ -219,6 +219,12 @@ tasks.register("trinityFatRuntimeMod", Jar) {
         // Fabric API contract classes.
         include("org/trinityloader/**", "net/fabricmc/api/**",
             "net/fabricmc/tinyremapper/**", "net/fabricmc/mappingio/**")
+        // Deliberately NOT bundled: tomlj. Client installs reference it via
+        // the Trinity profile (launcher downloads it to the classpath), and a
+        // bundled copy collides with that jar in module resolution. On
+        // dedicated servers without it, TOML scanning of NeoForge-side mods
+        // degrades per-jar (FML already owns those mods; Fabric mods use
+        // fabric.mod.json and never need it).
         // Trinity's own services keep their registrations; the mixin service
         // must stay with FML's engine.
         exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")

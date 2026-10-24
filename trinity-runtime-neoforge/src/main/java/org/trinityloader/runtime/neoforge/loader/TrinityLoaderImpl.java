@@ -242,6 +242,41 @@ public final class TrinityLoaderImpl implements FabricLoader {
         public Version getVersion() {
             return () -> entry.version();
         }
+
+        @Override
+        public String getType() {
+            return "fabric";
+        }
+
+        @Override
+        public java.util.Collection<String> getProvides() {
+            return java.util.List.of();
+        }
+
+        @Override
+        public net.fabricmc.loader.api.metadata.ModEnvironment getEnvironment() {
+            return net.fabricmc.loader.api.metadata.ModEnvironment.UNIVERSAL;
+        }
+
+        @Override
+        public java.util.Collection<net.fabricmc.loader.api.metadata.ModDependency> getDependencies() {
+            return java.util.List.of();
+        }
+
+        @Override
+        public boolean containsCustomValue(String key) {
+            return false;
+        }
+
+        @Override
+        public net.fabricmc.loader.api.metadata.CustomValue getCustomValue(String key) {
+            return null;
+        }
+
+        @Override
+        public java.util.Map<String, net.fabricmc.loader.api.metadata.CustomValue> getCustomValues() {
+            return java.util.Map.of();
+        }
     }
 
     private record TrinityMappingResolver(TinyMappingIndex index) implements MappingResolver {
