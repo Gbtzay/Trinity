@@ -288,7 +288,7 @@ public final class FullMappingGenerator {
                 }
                 String namedType = stripGenerics(signature.substring(0, space).trim());
                 String fieldName = signature.substring(space + 1).trim();
-                String desc = "L" + mapType(namedType, out.classesNamedToOff) + ";";
+                String desc = toDesc(namedType, out.classesNamedToOff);
                 out.fields.putIfAbsent(key(currentOfficial, officialName, desc), fieldName);
             } else {
                 // Method: <retType> <name>(<args>) -> <officialName>
@@ -327,20 +327,6 @@ public final class FullMappingGenerator {
         "void", "V", "boolean", "Z", "byte", "B", "short", "S",
         "char", "C", "int", "I", "long", "J", "float", "F", "double", "D");
 
-    /** Converts one ProGuard type token to an internal name (no L/;). */
-    private static String mapType(String type, Map<String, String> namedToOff) {
-        int dims = 0;
-        while (type.endsWith("[]")) {
-            dims++;
-            type = type.substring(0, type.length() - 2);
-        }
-        String primitive = PRIMITIVES.get(type);
-        String internal = primitive != null
-            ? primitive
-            : namedToOff.getOrDefault(slashed(stripGenerics(type)), slashed(stripGenerics(type)));
-        return "[".repeat(dims) + internal;
-    }
-
     private static String methodDesc(String namedArgs, String namedRet, Map<String, String> namedToOff) {
         StringBuilder desc = new StringBuilder("(");
         if (!namedArgs.isBlank()) {
@@ -352,7 +338,6 @@ public final class FullMappingGenerator {
         desc.append(toDesc(namedRet, namedToOff));
         return desc.toString();
     }
-
     /** Splits a ProGuard argument list on commas outside generics. */
     private static List<String> splitArgs(String args) {
         List<String> parts = new ArrayList<>();
@@ -377,11 +362,22 @@ public final class FullMappingGenerator {
         return parts;
     }
 
+    /** Converts one ProGuard type token to a field descriptor (L...; for objects). */
     private static String toDesc(String type, Map<String, String> namedToOff) {
-        String mapped = mapType(type, namedToOff);
-        return mapped.startsWith("[") || mapped.length() == 1
-            ? mapped
-            : "L" + mapped + ";";
+        // Varargs show as "..." in some ProGuard dialects; they are arrays.
+        if (type.endsWith("...")) {
+            type = type.substring(0, type.length() - 3) + "[]";
+        }
+        int dims = 0;
+        while (type.endsWith("[]")) {
+            dims++;
+            type = type.substring(0, type.length() - 2);
+        }
+        String primitive = PRIMITIVES.get(type);
+        String base = primitive != null
+            ? primitive
+            : "L" + namedToOff.getOrDefault(slashed(stripGenerics(type)), slashed(stripGenerics(type))) + ";";
+        return "[".repeat(dims) + base;
     }
 
     private static String slashed(String name) {
