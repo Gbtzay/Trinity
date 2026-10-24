@@ -50,6 +50,14 @@ public class DegradationLogAnalyzerTest {
     }
 
     @Test
+    void testServerTomljScanBoundary() {
+        DiagnosticResult result = analyzer.analyzeLine(
+            "mod-scan trinity-runtime-1.0.0-SNAPSHOT-all.jar :: java.lang.ClassNotFoundException: org.tomlj.Toml");
+        assertThat(result.isIdentified()).isTrue();
+        assertThat(result.rootCause()).contains("tomlj");
+    }
+
+    @Test
     void testTagKeyMixinBoundary() {
         DiagnosticResult result = analyzer.analyzeLine(
             "listener SomeLambda failed: java.lang.NoSuchMethodError: "

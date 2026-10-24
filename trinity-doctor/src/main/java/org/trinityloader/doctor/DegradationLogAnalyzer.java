@@ -35,6 +35,13 @@ public class DegradationLogAnalyzer {
                 "已知共存边界：菜单（menu）注册表由 NeoForge 原生管理，"
                     + "fabric 的 screenhandler 注册路径不适用",
                 "属于预期内的职责让位；GUI 类模组功能请依赖 NeoForge 原生注册路径"));
+        rule("org.tomlj.Toml",
+            (where, rest) -> new DiagnosticResult(true, "org.tomlj.Toml", "trinity-runtime",
+                "已知部署边界：该环境 classpath 无 tomlj（专用服务器 run 脚本不读取 Trinity "
+                    + "profile 的库引用），NeoForge 侧模组清单的 TOML 扫描降级",
+                "仅影响 NeoForge 侧 mod 的 Trinity 侧识别（FML 已自行加载它们，Fabric 模组"
+                    + "使用 fabric.mod.json 不受影响）；如需消除，将该环境的 classpath 加上 "
+                    + "org.tomlj:tomlj:1.1.1"));
         rule("net.minecraft.tags.TagKey.getTranslationKey",
             (where, rest) -> new DiagnosticResult(true, "net.minecraft.tags.TagKey",
                 "fabric-convention-tags-v2",
