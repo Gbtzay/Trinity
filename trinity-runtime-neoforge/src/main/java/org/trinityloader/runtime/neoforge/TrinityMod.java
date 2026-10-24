@@ -1,5 +1,7 @@
 package org.trinityloader.runtime.neoforge;
 
+import java.nio.file.Path;
+
 import net.fabricmc.api.EnvType;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -97,6 +99,34 @@ public final class TrinityMod {
             throw new IllegalStateException("Trinity bootstrap failed", e);
         }
 
+        // Install the FabricLoader shim: real mods call FabricLoader.getInstance()
+        // from entrypoints, so the resolved metadata must be in place first.
+        try {
+            var mapping = org.trinityloader.remapper.engine.BuiltinMappingResolver
+                .getOrExtractMapping(TrinityBootstrap.DEFAULT_MINECRAFT_VERSION);
+            var mappingIndex = org.trinityloader.remapper.mixin.TinyMappingIndex.load(mapping);
+            var entries = new java.util.ArrayList<org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl.ModEntry>();
+            // Trinity itself is a mod from the mods' point of view (loaded by
+            // FML, not by Trinity's own discovery), but FabricLoader.isModLoaded
+            // must report it.
+            entries.add(new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl.ModEntry(
+                TrinityMod.MOD_ID, "Trinity Unified Mod Loader", TrinityBootstrap.DEFAULT_TRINITY_VERSION,
+                net.neoforged.fml.loading.FMLPaths.MODSDIR.get()));
+            bootstrapResult.mods().stream()
+                .map(mod -> new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl.ModEntry(
+                    mod.id(),
+                    mod.name(),
+                    mod.version(),
+                    mod.sourceFile() == null ? null : mod.sourceFile().getParent()))
+                .forEach(entries::add);
+            net.fabricmc.loader.api.FabricLoader.setInstance(
+                new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl(
+                    envType, gameDirForLoader(), entries, mappingIndex));
+            LOGGER.info("[Trinity] FabricLoader shim installed ({} mod containers)", entries.size());
+        } catch (Exception e) {
+            LOGGER.error("[Trinity] FabricLoader shim installation failed: {}", e.getMessage(), e);
+        }
+
         // M4: register remapped Fabric mixin configs before MC classes transform.
         FabricMixinRegistrar.register(bootstrapResult);
     }
@@ -109,6 +139,10 @@ public final class TrinityMod {
      * common init must run inside this window - moving it here from common
      * setup makes Fabric content mods work without any bytecode interception.
      */
+    private Path gameDirForLoader() {
+        return net.neoforged.fml.loading.FMLPaths.GAMEDIR.get();
+    }
+
     private void onRegisterEvent(RegisterEvent event) {
         if (fabricCommonInitialized) {
             return;

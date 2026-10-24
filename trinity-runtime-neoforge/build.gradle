@@ -131,6 +131,8 @@ tasks.register("trinityVerifyServerLog") {
             "[FabricTestMod] onInitialize reached",
             "[Trinity] P2_COMMON_INIT in registry phase",
             "[NeoTestMod] Fabric content lookup -> PRESENT",
+            "[FabricLoader] isModLoaded(trinity)=true",
+            "[FabricLoader] mapping: net.minecraft.class_1799 -> net.minecraft.world.item.ItemStack",
             "[NeoTestMod] FMLCommonSetupEvent reached",
             "[NeoTestMod] Fabric ServerTickEvents.END_SERVER_TICK callback reached",
             "[NeoTestMod] Fabric ServerLifecycleEvents.SERVER_STARTED callback reached",

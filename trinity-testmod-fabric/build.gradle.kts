@@ -15,6 +15,9 @@ dependencies {
     compileOnly("org.slf4j:slf4j-api:2.0.9")
     // Only used by the build-time MixinFixtureGenerator (never by mod classes).
     implementation("org.ow2.asm:asm:9.7.1")
+    // Real FabricLoader API: at runtime Trinity's shim classes replace it on
+    // the classpath (the fat runtime jar strips the real loader).
+    compileOnly("net.fabricmc:fabric-loader:0.16.5")
 }
 
 // Generates the intermediary-named mixin class that stands in for a real
