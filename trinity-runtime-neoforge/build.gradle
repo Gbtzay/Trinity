@@ -80,9 +80,10 @@ dependencies {
 
 // Server smoke-test scaffolding: EULA, offline mode, and test mod jars.
 tasks.register("trinityPrepareServerRun") {
+    outputs.upToDateWhen { false }
     group = "trinity"
     description = "Prepares run-server with EULA, server.properties and test mods."
-    dependsOn("trinityCopyTestMods", "trinityRemapTestFixture")
+    dependsOn("trinityCopyTestMods", "trinityRemapTestFixture", "downloadRealMods")
     doLast {
         def runDir = file("run-server")
         runDir.mkdirs()
@@ -105,6 +106,9 @@ tasks.register("trinityPrepareServerRun") {
             from(layout.buildDirectory.dir("test-mods"))
             from(layout.buildDirectory.dir("fixture-remapped")) {
                 include("trinity-testmod-fabric-remapped.jar")
+            }
+            from(layout.buildDirectory.dir("real-mods")) {
+                include("appleskin.jar", "fabric-api.jar")
             }
             into(file("${runDir}/mods"))
         }
@@ -179,9 +183,10 @@ tasks.register("trinityFatRuntimeMod", Jar) {
 }
 
 tasks.register("trinityPrepareClientRun") {
+    outputs.upToDateWhen { false }
     group = "trinity"
     description = "Prepares run-client with the same mods as the server run."
-    dependsOn("trinityCopyTestMods", "trinityRemapTestFixture")
+    dependsOn("trinityCopyTestMods", "trinityRemapTestFixture", "downloadRealMods")
     doLast {
         def runDir = file("run-client")
         runDir.mkdirs()
@@ -190,6 +195,9 @@ tasks.register("trinityPrepareClientRun") {
             from(layout.buildDirectory.dir("test-mods"))
             from(layout.buildDirectory.dir("fixture-remapped")) {
                 include("trinity-testmod-fabric-remapped.jar")
+            }
+            from(layout.buildDirectory.dir("real-mods")) {
+                include("appleskin.jar", "fabric-api.jar")
             }
             into(file("${runDir}/mods"))
         }
@@ -223,4 +231,49 @@ tasks.register("trinityVerifyClientLog") {
 tasks.matching { it.name == "runClient" }.configureEach {
     dependsOn("trinityPrepareClientRun", ":trinity-remapper:buildIntermediaryGameJars")
     finalizedBy("trinityVerifyClientLog")
+}
+
+// ---------------------------------------------------------------------------
+// M4: real third-party Fabric mods (downloaded, remapped live by Trinity)
+// ---------------------------------------------------------------------------
+
+def realModsDir = layout.buildDirectory.dir("real-mods")
+
+def modrinthVersions = { String projectId ->
+    def url = new java.net.URI("https://api.modrinth.com/v2/project/${projectId}/version?game_versions=[%221.21.1%22]&loaders=[%22fabric%22]").toURL()
+    def json = new groovy.json.JsonSlurper().parse(url)
+    return json
+}
+
+["appleskin", "fabric-api"].each { id ->
+    tasks.register("downloadRealMod_${id}") {
+        group = "trinity"
+        description = "Downloads the real Fabric mod '${id}' for M4 acceptance."
+        def outFile = realModsDir.map { it.file("${id}.jar") }
+        outputs.file(outFile)
+        doLast {
+            outFile.get().asFile.parentFile.mkdirs()
+            def versions = modrinthVersions(id)
+            def primary = versions[0].files.find { it.primary } ?: versions[0].files[0]
+            println("[RealMods] ${id}: ${versions[0].name}")
+            def connection = new java.net.URI(primary.url).toURL().openConnection() as HttpURLConnection
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 300_000
+            if (connection.responseCode !in 200..299) {
+                throw GradleException("Downloading ${primary.url} failed: HTTP ${connection.responseCode}")
+            }
+            def input = connection.inputStream
+            try {
+                java.nio.file.Files.copy(input, outFile.get().asFile.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                input.close()
+            }
+        }
+    }
+}
+
+tasks.register("downloadRealMods") {
+    group = "trinity"
+    dependsOn(tasks.matching { it.name.startsWith("downloadRealMod_") })
 }
