@@ -43,6 +43,12 @@ public final class TrinityLoaderImpl implements FabricLoader {
         this(envType, gameDir, mods, mappingIndex, Map.of(), TrinityLoaderImpl.class.getClassLoader());
     }
 
+    /** Scan-time instance: no mods resolved yet, mapping lookups pass through. */
+    public TrinityLoaderImpl(EnvType envType, Path gameDir) {
+        this(envType, gameDir, List.of(), TinyMappingIndex.empty(),
+            Map.of(), TrinityLoaderImpl.class.getClassLoader());
+    }
+
     public TrinityLoaderImpl(EnvType envType, Path gameDir, List<ModEntry> mods,
                              TinyMappingIndex mappingIndex,
                              Map<String, Map<String, List<String>>> entrypointsByMod,

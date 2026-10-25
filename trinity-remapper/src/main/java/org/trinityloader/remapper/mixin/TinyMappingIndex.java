@@ -28,6 +28,11 @@ public final class TinyMappingIndex {
 
     private TinyMappingIndex() {}
 
+    /** An index with no entries; lookups pass their input through. */
+    public static TinyMappingIndex empty() {
+        return new TinyMappingIndex();
+    }
+
     public static TinyMappingIndex load(Path tinyFile) throws IOException {
         Objects.requireNonNull(tinyFile, "tinyFile must not be null");
         return parse(Files.readString(tinyFile, StandardCharsets.UTF_8));

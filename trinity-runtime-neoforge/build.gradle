@@ -227,6 +227,13 @@ tasks.register("trinityFatRuntimeMod", Jar) {
         attributes["Implementation-Version"] = project.version
     }
     from(sourceSets.main.output)
+    // SPI locator registration ships ONLY in the distribution jar: in dev the
+    // classes-dir artifact with a service file gets hoisted to the SERVICE
+    // layer where minecraft classes are invisible (mod construction dies with
+    // NoClassDefFoundError Item$Properties).
+    into("META-INF/services") {
+        from(layout.projectDirectory.file("spi-services/net.neoforged.neoforgespi.locating.IDependencyLocator"))
+    }
     // Intermediary->Mojmap mapping tables: the runtime remaps Fabric mods on
     // first launch, and a production install has no other source for them.
     from(project(":trinity-remapper").sourceSets.main.output) {

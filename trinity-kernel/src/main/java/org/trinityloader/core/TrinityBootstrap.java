@@ -43,7 +43,7 @@ public final class TrinityBootstrap {
      * application, META-INF handling). Bump when engine behavior changes so
      * cached remapped jars are regenerated.
      */
-    public static final int REMAP_ENGINE_REVISION = 3;
+    public static final int REMAP_ENGINE_REVISION = 4;
 
     private final Path gameDir;
     private final EnvType envType;
