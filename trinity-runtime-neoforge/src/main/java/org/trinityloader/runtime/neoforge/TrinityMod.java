@@ -263,6 +263,23 @@ public final class TrinityMod {
     private void onServerStarted(ServerStartedEvent event) {
         bootstrapResult.lifecycle().fire(TrinityPhase.P5_GAME_READY, bootstrapResult.context());
         LOGGER.info("[Trinity] P5_GAME_READY");
+        if (Boolean.getBoolean("neoforge.gameTestServer")) {
+            try {
+                var id = net.minecraft.resources.ResourceLocation.parse(
+                    "trinity:trinityrealmodtests.empty3x3");
+                var opt = event.getServer().getStructureManager().get(id);
+                LOGGER.info("[Trinity] Probe structure lookup {} -> present={}", id, opt.isPresent());
+                for (String probeId : new String[] {
+                        "trinitygametests.empty3x3", "trinityrealmodtests.empty3x3"}) {
+                    var plain = net.minecraft.resources.ResourceLocation.parse(
+                        "trinity:" + probeId);
+                    LOGGER.info("[Trinity] Probe {} -> present={}", plain,
+                        event.getServer().getStructureManager().get(plain).isPresent());
+                }
+            } catch (Throwable t) {
+                LOGGER.warn("[Trinity] Probe structure lookup failed: {}", t.toString());
+            }
+        }
         // Late listener-failure degradations are summarized by the event
         // bridge after the final fabric dispatch.
     }

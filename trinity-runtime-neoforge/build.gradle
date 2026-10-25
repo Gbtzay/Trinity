@@ -196,10 +196,16 @@ tasks.register("trinityVerifyGametest") {
             throw new GradleException("Server log not found: ${logFile}")
         }
         def log = logFile.getText("UTF-8")
-        if (!log.contains("All 2 required tests passed")) {
-            throw new GradleException("GameTest run FAILED - 'All 2 required tests passed' marker missing")
+        // 2 base tests; +2 real-mod tests when the full mod set is staged.
+        def match = log =~ /All (\d+) required tests passed/
+        if (!match) {
+            throw new GradleException("GameTest run FAILED - results marker missing")
         }
-        println "TRINITY GAMETEST PASSED: functional acceptance tests green."
+        def passed = match[0][1] as int
+        if (passed < 2) {
+            throw new GradleException("GameTest run FAILED - only ${passed} test(s) passed")
+        }
+        println "TRINITY GAMETEST PASSED: ${passed} functional acceptance tests green."
     }
 }
 

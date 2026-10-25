@@ -29,7 +29,8 @@ public final class TrinityGameTests {
     /** Runs on the mod event bus (see TrinityMod's registration). */
     public static void onRegisterGameTests(RegisterGameTestsEvent event) {
         event.register(TrinityGameTests.class);
-        LOGGER.info("[Trinity] GameTest class registered (functional acceptance)");
+        event.register(TrinityRealModTests.class);
+        LOGGER.info("[Trinity] GameTest classes registered (functional acceptance)");
     }
 
     /**

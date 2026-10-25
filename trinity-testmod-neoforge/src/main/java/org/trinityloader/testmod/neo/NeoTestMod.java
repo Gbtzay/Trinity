@@ -244,6 +244,11 @@ public final class NeoTestMod {
     }
 
     private void onServerTick(ServerTickEvent.Post event) {
+        // Never halt a GameTestServer: the functional acceptance tests own
+        // that server's lifecycle and stop it themselves.
+        if (Boolean.getBoolean("neoforge.gameTestServer")) {
+            return;
+        }
         ticks++;
         if (ticks == 120) {
             LOGGER.info("[NeoTestMod] 120 ticks reached, halting dedicated server");
