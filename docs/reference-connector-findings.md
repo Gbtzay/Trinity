@@ -103,3 +103,18 @@ Trinity fat mod 的垫片包在 JPMS 解析期双导出冲突——不是运行�
 
 方案 B 属于阶段 3 架构决策（垫片层大幅退役，Trinity 身份进一步聚焦管线+部署+观测），
 建议在 mixin 预检与早期注册两个短期移植完成后，以"降级数与功能可用性对比"数据驱动决策。
+
+
+## 7. 实测补充：mixin 时机边界的量化（Clumps 案例）
+
+GameTest 功能级探针 + `-Xlog:class+load` 量化了时机边界的真实规模：
+`net.minecraft.world.entity.ExperienceOrb` 在 **~10.6s** 加载，
+`FabricMixinRegistrar`（mod 构造期）在 **~19.2s** 才注册 mixin 配置——
+目标类在注册前 9 秒已被转换。这把"早期注册"从定性判断变成定量事实：
+mod 侧任何注册时机都晚于游戏类加载，根治只能走 pre-mod 入口
+（SPI `IDependencyLocator`/`IModFileCandidateLocator`，即 Connector 的路线）。
+
+已落地的半个修复：ModLauncher 的 mixin 类解析走 TCCL
+（`ModLauncherClassProvider.findClass` 实测），registrar 现在把 Trinity 游戏
+类加载器提升为全线程 TCCL（27 线程，InnocuousThread 安全跳过）——
+这解决了"mixin 类引用自身辅助类型"的可见性半边，时机半边仍需 pre-mod 入口。

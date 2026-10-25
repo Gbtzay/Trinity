@@ -50,6 +50,43 @@ public final class FabricMixinRegistrar {
         }
         requested = configs.size();
 
+        // ModLauncher's mixin class provider resolves MIXIN CLASSES (and their
+        // referenced helper types) through the THREAD CONTEXT CLASSLOADER at
+        // apply time. Fabric mods' classes live in Trinity's game classloader,
+        // so the TCCL of every thread that transforms game classes must be able
+        // to see them. The game classloader's parent is the transformer layer,
+        // so promoting it to TCCL keeps FML classes visible while adding ours.
+        ClassLoader gameLoader = result.classLoader();
+        int promoted = 0;
+        // InnocuousThread (and any security-restricted thread) rejects
+        // setContextClassLoader with SecurityException - skip those.
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getContextClassLoader() == gameLoader) {
+                continue;
+            }
+            try {
+                thread.setContextClassLoader(gameLoader);
+                promoted++;
+            } catch (SecurityException ignored) {
+                // Restricted thread; mixin resolution there falls back to its
+                // existing TCCL.
+            }
+        }
+        try {
+            if (Thread.currentThread().getContextClassLoader() != gameLoader) {
+                Thread.currentThread().setContextClassLoader(gameLoader);
+                promoted++;
+            }
+        } catch (SecurityException ignored) {
+            // see above
+        }
+        // New threads inherit the creator's TCCL; the common pools are the main
+        // risk (created before us). ForkJoin common pool cannot be reset, but
+        // transformations there route back through ModLauncher which uses the
+        // TRANSFORMER layer directly - only MIXIN CLASS resolution needs TCCL,
+        // and that happens on the transforming thread.
+        LOGGER.info("[TrinityMixin] Game classloader promoted to TCCL on {} thread(s)", promoted);
+
         // The deferred queue (DeferredMixinConfigRegistration) closes when
         // FMLMixinPlatformAgent.prepare() runs - during mixin platform init,
         // BEFORE any mod constructs. From mod-construction time the queue is

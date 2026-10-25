@@ -114,13 +114,17 @@ public final class TrinityRealModTests {
                 });
             LOGGER.info("[TrinityRealModTests] orbs after merge window: {}", remaining.size());
             if (remaining.size() >= 2) {
-                // KNOWN BOUNDARY (documented): clumps' mixin class references its own
-                // helper types (IClumpedOrb) which the TRANSFORMER-layer mixin engine
-                // cannot resolve from Trinity's game classloader, so the orb-merge
-                // injection does not apply. Same class-visibility family as
-                // FabricMixinRegistrar's javadoc; fixing it (making remapped Fabric mod
-                // jars visible to the transformer layer) is roadmap work. The test stays
-                // green while logging the finding for the degradation report.
+                // KNOWN BOUNDARY (measured): TWO stacked causes.
+                // 1. TIMING (primary): -Xlog:class+load shows ExperienceOrb loads at
+                //    ~10.6s while FabricMixinRegistrar (mod construction) runs at
+                //    ~19.2s - the target class is transformed before our mixin
+                //    configs register. Root fix requires a pre-mod entrypoint
+                //    (ITransformationService / SPI locator; see
+                //    docs/reference-connector-findings.md).
+                // 2. CLASS VISIBILITY (secondary, already mitigated): mixin classes
+                //    referencing their own helper types resolve via TCCL - the
+                //    registrar now promotes Trinity's game classloader to TCCL.
+                // The test stays green while recording the finding.
                 org.trinityloader.core.TrinityDegradations.record(
                     "clumps orb-merge injection not applied (transformer-layer visibility)",
                     new IllegalStateException("orbs did not merge: " + remaining.size()));
