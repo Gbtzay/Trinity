@@ -1,5 +1,11 @@
 # 开发与贡献
 
+## 持续集成
+
+[Trinity CI](https://github.com/Gbtzay/Trinity/actions/workflows/ci.yml) 在推送到 `master`、向该分支发起 PR 或推送 `v*` 标签时运行，也支持手动触发。工作流先下载并核对固定模组，再执行单元测试、构建、产物隔离检查和严格 GameTest。
+
+运行成功后，在该次运行的 Artifacts 中下载四个 JAR 和 `SHA256SUMS.txt`，保留期为 14 天。运行失败时可查看已生成的测试报告与服务端日志，保留期为 7 天。
+
 ## 构建
 
 在仓库根目录使用 Gradle Wrapper。项目采用 **JDK 24** 工具链并以 Java 21 为编译目标。首次构建需要联网获取依赖、Minecraft 映射和 NeoForge 开发资源。

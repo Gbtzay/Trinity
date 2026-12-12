@@ -1,0 +1,79 @@
+name: Trinity CI
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: gradle
+
+      # The pinned remapping tests skip missing fixtures.
+      - name: Fetch and verify pinned mods
+        run: ./gradlew --console=plain :trinity-runtime-neoforge:downloadRealMods
+
+      - name: Test and build distribution JARs
+        run: >-
+          ./gradlew --console=plain test
+          :trinity-runtime-neoforge:trinityVerifyRuntimeArtifactSplit
+          :trinity-installer:fatJar :trinity-doctor:jar
+
+      - name: Run strict dedicated server GameTests
+        run: >-
+          ./gradlew --console=plain -PtrinityEarlyMixin -PtrinityGametest
+          -PtrinityStrictRealMods -PtrinityServerRunDir=build/strict-gametest
+          :trinity-runtime-neoforge:runServer
+
+      - name: Collect artifacts and check licenses
+        shell: bash
+        run: |
+          mkdir dist
+          cp trinity-runtime-neoforge/build/libs/trinity-runtime-*-all.jar dist/
+          cp trinity-runtime-neoforge/build/libs/trinity-early-locator-*-all.jar dist/
+          cp trinity-installer/build/libs/trinity-installer-*-all.jar dist/
+          cp trinity-doctor/build/libs/trinity-doctor-*.jar dist/
+          for jar in dist/*.jar; do
+            unzip -p "$jar" META-INF/LICENSE-Trinity.txt | cmp LICENSE -
+          done
+          cd dist
+          sha256sum *.jar > SHA256SUMS.txt
+
+      - name: Upload verified distribution
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trinity-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Save failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            **/build/reports/tests/test/
+            trinity-runtime-neoforge/build/strict-gametest/logs/latest.log
+            trinity-runtime-neoforge/build/strict-gametest/crash-reports/
+          retention-days: 7

@@ -1,5 +1,6 @@
 # Trinity
 
+[![Trinity CI](https://github.com/Gbtzay/Trinity/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Gbtzay/Trinity/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-276749)](LICENSE)
 
 Trinity 让 Minecraft 1.21.1 的 NeoForge 实例可以同时加载部分 Fabric 和 Forge 模组。当前候选版 **1.0.0-rc.1** 在 NeoForge **21.1.264** 上验证。
