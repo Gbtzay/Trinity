@@ -35,6 +35,18 @@ java -cp .\trinity-doctor-1.0.0-rc.1.jar org.trinityloader.doctor.DoctorMain .\l
 
 优先检查 `Core degradations` 及对应的 `degraded:` 日志。缺少 JEI 等可选依赖时，相关联动会显示在 `Optional integrations skipped` 中。Doctor 根据日志中的注册记录归纳模组，反馈问题时请同时提供实际安装的模组版本。
 
+## 贡献者
+
+<a href="https://github.com/Gbtzay"><img src="https://avatars.githubusercontent.com/u/119421380?s=128" width="64" height="64" alt="Gbtzay"></a>
+
+**项目维护者** · [@Gbtzay](https://github.com/Gbtzay)
+
+早期开发提交使用项目署名 `Trinity Developer`。可在 [GitHub 贡献者统计](https://github.com/Gbtzay/Trinity/graphs/contributors) 和 [提交历史](https://github.com/Gbtzay/Trinity/commits/master/) 中查看代码贡献。
+
+欢迎提交模组兼容性复现、验证修复、改进文档或贡献代码。请参阅[参与方式与署名](CONTRIBUTING.md#参与方式与署名)，或直接[提交兼容性报告](https://github.com/Gbtzay/Trinity/issues/new?template=compatibility.md)。
+
+感谢 NeoForge、Fabric 和 Forge 社区，以及为兼容性验证提供[测试模组](trinity-runtime-neoforge/gradle/real-mods.json)的各位作者。
+
 ## 许可证
 
 Trinity 项目代码采用 [MIT 许可证](LICENSE)。第三方库、Minecraft 映射和测试模组各自适用其原有许可。

@@ -1,5 +1,12 @@
 # 开发与贡献
 
+## 参与方式与署名
+
+- **反馈兼容性问题**　先搜索[已有问题](https://github.com/Gbtzay/Trinity/issues)，再用[兼容性模板](https://github.com/Gbtzay/Trinity/issues/new?template=compatibility.md)提交最小复现步骤。验证已有修复时，请在原 Issue 补充测试版本和结果。
+- **改进文档或代码**　从 `master` 创建工作分支，完成修改后向 `Gbtzay/Trinity` 的 `master` 提交 PR，并关联对应 Issue。
+- **记录代码贡献**　提交前用 `git config user.email` 核对署名邮箱。可从 [GitHub 邮箱设置](https://github.com/settings/emails) 复制自己的隐私邮箱，在本仓库运行 `git config --local user.email "你的 GitHub 隐私邮箱"`。共同编写代码时，经合作者同意，在提交说明末尾空一行后为每人添加一行 `Co-authored-by: 姓名 <邮箱>`。
+- **致谢测试和问题报告**　在 PR 中链接对应的复现报告或验证评论。经本人同意，可在发布说明中列出其 GitHub 用户名和具体贡献。
+
 ## 持续集成
 
 [Trinity CI](https://github.com/Gbtzay/Trinity/actions/workflows/ci.yml) 在推送到 `master`、向该分支发起 PR 或推送 `v*` 标签时运行，也支持手动触发。工作流先下载并核对固定模组，再执行单元测试、构建、产物隔离检查和严格 GameTest。
