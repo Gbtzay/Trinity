@@ -15,6 +15,8 @@
 
 ## 构建
 
+需要复现 RC.1 六模组冷启动、热启动和联机时，参阅[打包联机验收](scripts/production/README.md)。CI 只运行这套脚本的自动化判定测试，实际客户端需要 Windows 图形桌面。
+
 在仓库根目录使用 Gradle Wrapper。项目采用 **JDK 24** 工具链并以 Java 21 为编译目标。首次构建需要联网获取依赖、Minecraft 映射和 NeoForge 开发资源。
 
 ```powershell

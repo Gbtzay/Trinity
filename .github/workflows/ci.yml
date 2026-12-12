@@ -29,6 +29,9 @@ jobs:
           java-version: '24'
           cache: gradle
 
+      - name: Test packaged smoke checks
+        run: python3 -m unittest discover -s scripts/production -v
+
       # The pinned remapping tests skip missing fixtures.
       - name: Fetch and verify pinned mods
         run: ./gradlew --console=plain :trinity-runtime-neoforge:downloadRealMods

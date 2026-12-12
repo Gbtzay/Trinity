@@ -21,7 +21,9 @@ Trinity 让 Minecraft 1.21.1 的 NeoForge 实例可以同时加载部分 Fabric 
 ## 已验证的组合
 
 - **客户端连接独立服务端**　Fabric API、AppleSkin、Clumps、FerriteCore、Jade 和 Forge 版 Mouse Tweaks 共六个模组完成冷启动、热启动与联机验证。Mouse Tweaks 只在客户端启用。
-- **独立服务端 GameTest**　在以上组合中加入 Forge 版 Chunky，验证其初始化与 `/chunky` 命令注册。Chunky 的打包客户端验证仍待完成。
+- **独立服务端 GameTest**　在以上组合中加入 Forge 版 Chunky，验证其初始化与 `/chunky` 命令注册。
+
+RC.1 发布后的[开发版兼容矩阵](docs/1.0-compatibility.md)补充了 Chunky 双端联机、命令执行和重启结果。已发布版本的验证范围见 [RC.1 发布说明](docs/rc-1.21.1-release-notes.md)。
 
 兼容范围按具体版本记录。查看[模组版本、下载地址与 SHA-512](trinity-runtime-neoforge/gradle/real-mods.json)可复现测试组合。
 
