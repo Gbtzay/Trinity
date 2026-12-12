@@ -41,6 +41,8 @@ java -cp .\trinity-doctor-1.0.0-rc.1.jar org.trinityloader.doctor.DoctorMain .\l
 
 **项目维护者** · [@Gbtzay](https://github.com/Gbtzay)
 
+**AI 开发贡献者** · [OpenAI Codex](https://openai.com/codex/) 协助实现 Fabric 与 Forge 兼容层、编写 GameTest 回归测试、配置 GitHub Actions 并整理发布文档。
+
 早期开发提交使用项目署名 `Trinity Developer`。可在 [GitHub 贡献者统计](https://github.com/Gbtzay/Trinity/graphs/contributors) 和 [提交历史](https://github.com/Gbtzay/Trinity/commits/master/) 中查看代码贡献。
 
 欢迎提交模组兼容性复现、验证修复、改进文档或贡献代码。请参阅[参与方式与署名](CONTRIBUTING.md#参与方式与署名)，或直接[提交兼容性报告](https://github.com/Gbtzay/Trinity/issues/new?template=compatibility.md)。
