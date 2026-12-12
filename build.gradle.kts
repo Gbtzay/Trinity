@@ -44,6 +44,13 @@ subprojects {
         options.release.set(21)
     }
 
+    tasks.withType<Jar>().configureEach {
+        from(rootProject.file("LICENSE")) {
+            into("META-INF")
+            rename { "LICENSE-Trinity.txt" }
+        }
+    }
+
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
     }

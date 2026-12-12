@@ -1,5 +1,7 @@
 # Trinity
 
+[![MIT License](https://img.shields.io/badge/license-MIT-276749)](LICENSE)
+
 Trinity 让 Minecraft 1.21.1 的 NeoForge 实例可以同时加载部分 Fabric 和 Forge 模组。当前候选版 **1.0.0-rc.1** 在 NeoForge **21.1.264** 上验证。
 
 [下载 RC 1](https://github.com/Gbtzay/Trinity/releases/tag/v1.0.0-rc.1) · [兼容矩阵](docs/rc-1.21.1-release-notes.md) · [源码构建与测试](CONTRIBUTING.md) · [反馈问题](https://github.com/Gbtzay/Trinity/issues/new/choose)
@@ -31,3 +33,7 @@ java -cp .\trinity-doctor-1.0.0-rc.1.jar org.trinityloader.doctor.DoctorMain .\l
 ```
 
 优先检查 `Core degradations` 及对应的 `degraded:` 日志。缺少 JEI 等可选依赖时，相关联动会显示在 `Optional integrations skipped` 中。Doctor 根据日志中的注册记录归纳模组，反馈问题时请同时提供实际安装的模组版本。
+
+## 许可证
+
+Trinity 项目代码采用 [MIT 许可证](LICENSE)。第三方库、Minecraft 映射和测试模组各自适用其原有许可。
