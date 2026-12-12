@@ -5,9 +5,11 @@ import platform
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
-from prepare import REPO, digest, instance_path, read_json, report
+from distribution import verify
+from prepare import REPO, digest, instance_path, project_version, read_json, report
 
 HERE = Path(__file__).resolve().parent
 SIDES = ("server", "client")
@@ -41,7 +43,7 @@ def check_cache(cold, warm):
     return errors
 
 
-def execute(name, chunky=False):
+def execute(name, chunky=False, dist=None):
     instance = instance_path(name)
     if instance.exists():
         raise FileExistsError(f"Choose a new instance name: {instance}")
@@ -67,12 +69,30 @@ def execute(name, chunky=False):
         subprocess.run([sys.executable, str(HERE / script), *args], check=True)
 
     try:
+        version = project_version()
+        summary["version"] = version
+        options = ["--chunky"] if chunky else []
+        if dist is not None:
+            summary["distribution"] = verify(dist, version)
+            for flag, artifact in (
+                ("installer", "installer"),
+                ("runtime", "runtime"),
+                ("locator", "early-locator"),
+            ):
+                options.extend(
+                    [f"--{flag}", str(dist / f"trinity-{artifact}-{version}-all.jar")]
+                )
         invoke("assets.py")
-        invoke("prepare.py", name, *(["--chunky"] if chunky else []))
+        invoke("prepare.py", name, *options)
         manifest = read_json(instance / "install-manifest.json")
         if ("chunky" in manifest["mods"]) != chunky:
             raise ValueError("Installed mods do not match selected Chunky scenario")
         summary["artifacts"] = manifest["artifacts"]
+        if dist is not None and any(
+            summary["distribution"].get(filename) != sha
+            for filename, sha in summary["artifacts"].items()
+        ):
+            raise ValueError("Installed components differ from verified distribution")
         summary["mods"] = {k: v["version"] for k, v in manifest["mods"].items()}
         for label in ("cold", "warm"):
             folder = instance / "runs" / label
@@ -92,7 +112,13 @@ def execute(name, chunky=False):
                 break
         if not summary["errors"]:
             summary["errors"].extend(check_cache(**summary["rounds"]))
-    except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as exc:
+    except (
+        OSError,
+        subprocess.CalledProcessError,
+        ValueError,
+        KeyError,
+        zipfile.BadZipFile,
+    ) as exc:
         summary["errors"].append(str(exc))
     summary["passed"] = not summary["errors"]
     if instance.is_dir():
@@ -107,7 +133,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name")
     parser.add_argument(
+        "--dist",
+        type=Path,
+        help="Use a verified release directory instead of Gradle outputs",
+    )
+    parser.add_argument(
         "--chunky", action="store_true", help="Test seven mods including Chunky"
     )
     args = parser.parse_args()
-    sys.exit(execute(args.name, args.chunky))
+    sys.exit(execute(args.name, args.chunky, args.dist))

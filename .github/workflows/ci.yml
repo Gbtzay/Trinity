@@ -49,18 +49,11 @@ jobs:
           :trinity-runtime-neoforge:runServer
 
       - name: Collect artifacts and check licenses
-        shell: bash
         run: |
-          mkdir dist
-          cp trinity-runtime-neoforge/build/libs/trinity-runtime-*-all.jar dist/
-          cp trinity-runtime-neoforge/build/libs/trinity-early-locator-*-all.jar dist/
-          cp trinity-installer/build/libs/trinity-installer-*-all.jar dist/
-          cp trinity-doctor/build/libs/trinity-doctor-*.jar dist/
-          for jar in dist/*.jar; do
-            unzip -p "$jar" META-INF/LICENSE-Trinity.txt | cmp LICENSE -
-          done
-          cd dist
-          sha256sum *.jar > SHA256SUMS.txt
+          python3 scripts/production/distribution.py dist
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            python3 scripts/production/distribution.py dist --verify --version "${GITHUB_REF_NAME#v}"
+          fi
 
       - name: Upload verified distribution
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

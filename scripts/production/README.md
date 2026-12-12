@@ -21,6 +21,25 @@ bases/
 
 仅在你已阅读并接受 Minecraft EULA 后使用已配置的服务端。脚本会核对已有的 eula.txt。基础实例无需 Trinity、模组或启动器账号文件。资源优先从本地缓存读取，缺失时从 Mojang 下载并校验。
 
+## 发布文件复验
+
+构建四个发布组件后，运行下列命令收集当前版本。输出目录必须是新目录。CI 使用相同脚本收集文件，并在标签构建中核对标签版本。
+
+```powershell
+.\gradlew.bat :trinity-runtime-neoforge:trinityVerifyRuntimeArtifactSplit :trinity-installer:fatJar :trinity-doctor:jar
+python scripts/production/distribution.py build/local-dist
+```
+
+复验已下载的版本时，将四个 JAR 及 SHA256SUMS.txt 放在同一目录，检出对应版本源码，设置上文的基础实例路径。下面的命令检查文件名、JAR 完整性、许可证和 SHA-256，使用下载的安装器、运行时和定位器创建两个新实例。校验清单应来自可信发布页。
+
+```powershell
+$env:TRINITY_E2E = 'D:\Minecraft\bases'
+.\gradlew.bat :trinity-runtime-neoforge:downloadRealMods
+python scripts/production/distribution.py build/downloaded --verify
+python scripts/production/run.py release-six --dist build/downloaded
+python scripts/production/run.py release-seven --chunky --dist build/downloaded
+```
+
 ## 构建与执行
 
 ```powershell

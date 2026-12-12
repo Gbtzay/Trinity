@@ -299,6 +299,14 @@ tasks.matching { it.name == "runServer" }.configureEach {
     finalizedBy(project.hasProperty("trinityGametest") ? "trinityVerifyGametest" : "trinityVerifyServerLog")
 }
 
+tasks.named("processResources") {
+    def releaseVersion = project.version.toString()
+    inputs.property("trinityVersion", releaseVersion)
+    filesMatching("META-INF/neoforge.mods.toml") {
+        expand(trinityVersion: releaseVersion)
+    }
+}
+
 // Production artifact: the runtime mod with all Trinity libraries merged into
 // one jar (shadow-style). Deployed into mods/ by the installer.
 tasks.register("trinityFatRuntimeMod", Jar) {
@@ -436,6 +444,14 @@ tasks.register("trinityVerifyRuntimeArtifactSplit") {
         }
         if (!runtimeEntries.contains(modsToml) || !runtimeEntries.contains(modClass)) {
             throw new GradleException("Runtime mod jar is missing its NeoForge mod metadata or entrypoint")
+        }
+        new java.util.jar.JarFile(runtimeArtifact.get().archiveFile.get().asFile).withCloseable { jar ->
+            def metadata = jar.getInputStream(jar.getJarEntry(modsToml)).getText("UTF-8")
+            def expected = project.version.toString()
+            if (!metadata.readLines().contains('version="' + expected + '"') ||
+                    jar.manifest.mainAttributes.getValue("Implementation-Version") != expected) {
+                throw new GradleException("Runtime mod metadata does not match " + expected)
+            }
         }
         if (!locatorEntries.contains(service) || !locatorEntries.contains(locatorClass)) {
             throw new GradleException("Early locator jar is missing its SPI descriptor or provider")

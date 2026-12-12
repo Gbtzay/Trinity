@@ -1,14 +1,14 @@
 modLoader="javafml"
 loaderVersion="[4,)"
 license="MIT"
-issueTrackerURL="https://example.invalid/trinity/issues"
+issueTrackerURL="https://github.com/Gbtzay/Trinity/issues"
 
 [[mods]]
 modId="trinity"
-version="1.0.0"
+version="${trinityVersion}"
 displayName="Trinity Unified Mod Loader"
 authors="Trinity Project"
-description='''Loads Fabric mods alongside NeoForge mods in one runtime.'''
+description='''Loads supported Fabric and Forge mods alongside NeoForge mods.'''
 
 [[dependencies.trinity]]
 modId="neoforge"

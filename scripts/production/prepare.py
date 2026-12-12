@@ -17,6 +17,14 @@ ROOT = REPO / "build" / "production"
 MC, NF, PROFILE = ("1.21.1", "neoforge-21.1.264", "Trinity-1.21.1")
 
 
+def project_version():
+    gradle = (REPO / "build.gradle.kts").read_text(encoding="utf-8")
+    match = re.search(r'(?m)^\s*version\s*=\s*"([^"]+)"', gradle)
+    if not match:
+        raise ValueError("Cannot determine current Gradle project version")
+    return match.group(1)
+
+
 def digest(path, algorithm="sha256"):
     with path.open("rb") as file:
         return hashlib.file_digest(file, algorithm).hexdigest()
@@ -130,11 +138,7 @@ def prepare(args):
     run.mkdir(parents=True, exist_ok=False)
     client, server, artifacts = (run / "client", run / "server", run / "artifacts")
     libs_root = REPO / "trinity-runtime-neoforge/build/libs"
-    gradle = (REPO / "build.gradle.kts").read_text(encoding="utf-8")
-    match = re.search("(?m)^\\s*version\\s*=\\s*[\\\"\\']([^\\\"\\']+)", gradle)
-    if not match:
-        raise ValueError("cannot determine current Gradle project version")
-    VERSION = match.group(1)
+    VERSION = project_version()
 
     def artifact(explicit, directory, pattern):
         if explicit:
