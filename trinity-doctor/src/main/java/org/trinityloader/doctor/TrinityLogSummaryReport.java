@@ -138,6 +138,12 @@ public record TrinityLogSummaryReport(
         for (DiagnosticResult diag : coreDegradationDiagnostics) {
             sb.append("  - [").append(diag.isIdentified() ? "KNOWN" : "UNKNOWN").append("] ")
                 .append(diag.responsibleModHint()).append(" -> ").append(diag.rootCause()).append('\n');
+            if (diag.suggestedFix() != null && !diag.suggestedFix().isBlank()) {
+                sb.append("    Fix: ").append(diag.suggestedFix()).append('\n');
+            }
+        }
+        if (reportedCoreDegradations > 0 && coreDegradationDiagnostics.isEmpty()) {
+            sb.append("  Check the full latest.log for [Trinity] degraded: lines and verify mod dependencies.\n");
         }
         sb.append("Optional integrations skipped: ").append(reportedOptionalSkips).append('\n');
         for (String detail : optionalSkipDetails) {

@@ -48,7 +48,7 @@ public final class InstallerService {
                 return null;
             }
             return "Previous Trinity files were backed up to " + backupDir.toAbsolutePath()
-                + ". To roll back, restore the jars under " + backupDir.resolve("mods").toAbsolutePath()
+                + ". To roll back, remove the current Trinity runtime and locator jars, then restore the jars under " + backupDir.resolve("mods").toAbsolutePath()
                 + " into " + dotMinecraft.resolve("mods").toAbsolutePath()
                 + " and restore profile.json into " + profileJson.toAbsolutePath() + ".";
         }
@@ -124,35 +124,46 @@ public final class InstallerService {
             throw new IllegalArgumentException("Runtime mod and early locator jar names must differ");
         }
 
-        Path backupDir = backupExistingProductionInstall(targetDir, mcVersion, modsDir);
+        checkReleaseName(runtimeModJar, "trinity-runtime-", trinityVersion);
+        checkReleaseName(earlyLocatorJar, "trinity-early-locator-", trinityVersion);
+        try (InstallTransaction tx = new InstallTransaction(targetDir)) {
+            Path stage = tx.stage();
+            Path library = LibraryDeployer.deployLibrary(stage, trinityVersion);
+            deployRuntimeDependency(stage, "tomlj", "tomlj", "1.1.1", "tomlj-1.1.1.jar");
+            deployRuntimeDependency(stage, "antlr", "antlr4-runtime", "4.13.1", "antlr4-runtime-4.13.1.jar");
+            Path stagedMods = Files.createDirectories(stage.resolve("mods"));
+            Path runtime = Files.copy(runtimeModJarSource, stagedMods.resolve(runtimeModJar.getFileName()));
+            Path locator = Files.copy(earlyLocatorJarSource, stagedMods.resolve(earlyLocatorJar.getFileName()));
+            verifyExpectedChecksum("staged runtime mod jar", sha256Hex(runtime), runtimeSha);
+            verifyExpectedChecksum("staged early locator jar", sha256Hex(locator), locatorSha);
+            Path profile = new ProfileGenerator().generateProductionProfile(
+                stage, trinityVersion, mcVersion, base.profileId(), runtimeModJar).profileJson();
 
-        // 1. Trinity libraries on the version classpath. The runtime
-        //    dependencies (tomlj, antlr4) ship inside the installer payload
-        //    when present, or are copied from the running classpath; the
-        //    profile references them so launchers put them on the classpath.
-        Path libraryJar = LibraryDeployer.deployLibrary(targetDir, trinityVersion);
-        deployRuntimeDependency(targetDir, "tomlj", "1.1.1", "tomlj-1.1.1.jar");
-        deployRuntimeDependency(targetDir, "antlr4-runtime", "4.13.1", "antlr4-runtime-4.13.1.jar");
-
-        // 2. Runtime mod and its service-layer locator are separate artifacts.
-        Files.createDirectories(modsDir);
-        removeStaleTrinityJars(modsDir, runtimeModJar, earlyLocatorJar);
-        try (InputStream in = Files.newInputStream(runtimeModJarSource)) {
-            Files.copy(in, runtimeModJar, StandardCopyOption.REPLACE_EXISTING);
+            Path backupDir = backupExistingProductionInstall(targetDir, mcVersion, modsDir);
+            try (var files = Files.walk(stage.resolve("libraries"))) {
+                for (Path file : files.filter(Files::isRegularFile).toList()) {
+                    if (file.equals(library) || !Files.exists(tx.destination(file))) {
+                        tx.publish(file);
+                    }
+                }
+            }
+            tx.publish(runtime);
+            tx.publish(locator);
+            verifyExpectedChecksum("deployed runtime mod jar", sha256Hex(runtimeModJar), runtimeSha);
+            verifyExpectedChecksum("deployed early locator jar", sha256Hex(earlyLocatorJar), locatorSha);
+            tx.publish(profile);
+            try (var files = Files.list(modsDir)) {
+                for (Path old : files.filter(Files::isRegularFile)
+                        .filter(InstallerService::isTrinityManagedModJar).toList()) {
+                    if (!old.equals(runtimeModJar) && !old.equals(earlyLocatorJar)) {
+                        tx.retire(old);
+                    }
+                }
+            }
+            tx.commit();
+            return new InstallResult(targetDir, trinityVersion, mcVersion, tx.destination(library),
+                tx.destination(profile), backupDir, runtimeSha, locatorSha);
         }
-        try (InputStream in = Files.newInputStream(earlyLocatorJarSource)) {
-            Files.copy(in, earlyLocatorJar, StandardCopyOption.REPLACE_EXISTING);
-        }
-        verifyExpectedChecksum("deployed runtime mod jar", sha256Hex(runtimeModJar), runtimeSha);
-        verifyExpectedChecksum("deployed early locator jar", sha256Hex(earlyLocatorJar), locatorSha);
-
-        // 3. Profile inheriting from the NeoForge base.
-        ProfileGenerator.DeployedArtifacts artifacts = new ProfileGenerator().generateProductionProfile(
-            targetDir, trinityVersion, mcVersion, base.profileId(), runtimeModJar);
-
-        return new InstallResult(
-            targetDir, trinityVersion, mcVersion, libraryJar, artifacts.profileJson(),
-            backupDir, runtimeSha, locatorSha);
     }
 
     public static String sha256Hex(Path file) throws IOException {
@@ -182,6 +193,16 @@ public final class InstallerService {
         }
     }
 
+    private static void checkReleaseName(Path file, String prefix, String version) {
+        String name = file.getFileName().toString();
+        if (isTrinityManagedModJar(file) && (!name.startsWith(prefix)
+                || (name.endsWith("-all.jar") && !name.equals(prefix + "all.jar")
+                    && !name.equals(prefix + version + "-all.jar")))) {
+            throw new IllegalArgumentException("Expected " + prefix + version + "-all.jar, got " + name
+                + ". Use both components from the same release.");
+        }
+    }
+
     private static boolean isTrinityManagedModJar(Path path) {
         String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
         return name.endsWith(".jar")
@@ -206,7 +227,8 @@ public final class InstallerService {
             return null;
         }
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"));
-        Path backupDir = targetDir.resolve(".trinity").resolve("backups").resolve("upgrade-" + stamp);
+        Path backups = Files.createDirectories(targetDir.resolve(".trinity/backups"));
+        Path backupDir = Files.createTempDirectory(backups, "upgrade-" + stamp + "-");
         if (!existingJars.isEmpty()) {
             Path backupMods = backupDir.resolve("mods");
             Files.createDirectories(backupMods);
@@ -219,22 +241,6 @@ public final class InstallerService {
             Files.copy(existingProfile, backupDir.resolve("profile.json"), StandardCopyOption.REPLACE_EXISTING);
         }
         return backupDir;
-    }
-
-    private static void removeStaleTrinityJars(Path modsDir, Path newRuntime, Path newLocator)
-        throws IOException {
-        if (!Files.isDirectory(modsDir)) {
-            return;
-        }
-        try (var stream = Files.list(modsDir)) {
-            List<Path> stale = stream.filter(Files::isRegularFile)
-                .filter(InstallerService::isTrinityManagedModJar)
-                .filter(p -> !p.equals(newRuntime) && !p.equals(newLocator))
-                .toList();
-            for (Path p : stale) {
-                Files.deleteIfExists(p);
-            }
-        }
     }
 
     /**
@@ -268,10 +274,10 @@ public final class InstallerService {
      * extracting it from the installer's own classpath (it is on there as an
      * installer dependency) when no bundled payload exists.
      */
-    private void deployRuntimeDependency(Path dotMinecraftDir, String artifactId,
+    private void deployRuntimeDependency(Path dotMinecraftDir, String group, String artifactId,
                                          String version, String jarName) throws IOException {
         Path libDir = dotMinecraftDir.resolve("libraries")
-            .resolve("org").resolve("tomlj".equals(artifactId) ? "tomlj" : artifactId)
+            .resolve("org").resolve(group)
             .resolve(artifactId).resolve(version);
         Files.createDirectories(libDir);
         Path target = libDir.resolve(jarName);
@@ -305,6 +311,9 @@ public final class InstallerService {
     private static void requireVersion(String value, String name) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(name + " must not be blank");
+        }
+        if (!value.matches("[A-Za-z0-9][A-Za-z0-9_.+-]*")) {
+            throw new IllegalArgumentException(name + " must be a single version identifier");
         }
     }
 }

@@ -15,6 +15,53 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class InstallerServiceProductionTest {
+    @Test
+    void failedUpgradeRestoresAlreadyReplacedFiles(@TempDir Path root) throws Exception {
+        var service = new InstallerService();
+        var base = new InstallerService.NeoForgeInstall("neoforge-21.1.264", "21.1.264");
+        Path runtime = fakeRuntimeMod(root);
+        Path locator = fakeEarlyLocator(root);
+        var first = service.installProduction(root, "1.0.0-rc.1", "1.21.1", base, runtime, locator);
+        String previousProfile = Files.readString(first.profileJson());
+        String previousLibrary = InstallerService.sha256Hex(first.libraryJar());
+        Path conflict = Files.createDirectory(root.resolve("mods/trinity-early-locator-new.jar"));
+        Path nextLocator = Files.copy(locator, root.resolve(conflict.getFileName()));
+        Files.writeString(runtime, "changed payload");
+        assertThatThrownBy(() -> service.installProduction(
+            root, "1.0.0-rc.1", "1.21.1", base, runtime, nextLocator))
+            .isInstanceOf(java.io.IOException.class).hasMessageContaining("non-regular");
+        assertThat(conflict).isDirectory();
+        assertThat(InstallerService.sha256Hex(first.libraryJar())).isEqualTo(previousLibrary);
+        assertThat(Files.readString(first.profileJson())).isEqualTo(previousProfile);
+        assertThat(InstallerService.sha256Hex(root.resolve("mods").resolve(runtime.getFileName())))
+            .isEqualTo(first.runtimeModSha256());
+    }
+
+    @Test
+    void repeatedInstallAndBadChecksumPreserveInstance(@TempDir Path root) throws Exception {
+        var service = new InstallerService();
+        var base = new InstallerService.NeoForgeInstall("neoforge-21.1.264", "21.1.264");
+        Path runtime = fakeRuntimeMod(root);
+        Path locator = fakeEarlyLocator(root);
+        for (String name : List.of("config/test.toml", "saves/world/level.dat", "mods/other.jar")) {
+            Path file = root.resolve(name);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "original");
+        }
+        var first = service.installProduction(root, "1.0.0", "1.21.1", base, runtime, locator);
+        Path installed = root.resolve("mods").resolve(runtime.getFileName());
+        Path installedLocator = root.resolve("mods").resolve(locator.getFileName());
+        var second = service.installProduction(root, "1.0.0", "1.21.1", base, installed, installedLocator);
+        assertThat(second.runtimeModSha256()).isEqualTo(first.runtimeModSha256());
+        assertThatThrownBy(() -> service.installProduction(root, "1.0.1", "1.21.1", base,
+            runtime, locator, first.runtimeModSha256(), "0".repeat(64)))
+            .hasMessageContaining("SHA-256 mismatch");
+        assertThat(InstallerService.sha256Hex(installedLocator)).isEqualTo(first.earlyLocatorSha256());
+        assertThat(Files.readString(first.profileJson())).contains("1.0.0").doesNotContain("1.0.1");
+        for (String name : List.of("config/test.toml", "saves/world/level.dat", "mods/other.jar")) {
+            assertThat(Files.readString(root.resolve(name))).isEqualTo("original");
+        }
+    }
 
     private static void fakeNeoForgeInstall(Path dotMinecraft) throws Exception {
         Path versionDir = dotMinecraft.resolve("versions").resolve("1.21.1-neoforge-21.1.264");
@@ -161,6 +208,10 @@ public class InstallerServiceProductionTest {
 
         InstallerService service = new InstallerService();
         service.installProduction(tempDir, "1.0.0", "1.21.1", base, runtimeV1, locatorV1);
+        assertThatThrownBy(() -> service.installProduction(
+            tempDir, "1.0.1", "1.21.1", base, runtimeV2, locatorV1))
+            .hasMessageContaining("same release");
+        assertThat(tempDir.resolve("mods").resolve(runtimeV1.getFileName())).isRegularFile();
         InstallerService.InstallResult upgraded =
             service.installProduction(tempDir, "1.0.1", "1.21.1", base, runtimeV2, locatorV2);
 

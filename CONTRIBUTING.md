@@ -17,6 +17,8 @@
 
 需要复现 RC.1 六模组冷启动、热启动和联机时，参阅[打包联机验收](scripts/production/README.md)。CI 只运行这套脚本的自动化判定测试，实际客户端需要 Windows 图形桌面。
 
+安装器与 Doctor 的开发版行为、失败测试及手动恢复步骤见[升级与回滚验收](docs/1.0-upgrade.md)。
+
 在仓库根目录使用 Gradle Wrapper。项目采用 **JDK 24** 工具链并以 Java 21 为编译目标。首次构建需要联网获取依赖、Minecraft 映射和 NeoForge 开发资源。
 
 ```powershell

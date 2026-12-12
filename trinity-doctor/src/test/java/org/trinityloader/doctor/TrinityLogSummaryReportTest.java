@@ -1,10 +1,45 @@
 package org.trinityloader.doctor;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TrinityLogSummaryReportTest {
+    @Test
+    void toleratesNativeDeviceNameBytes(@TempDir Path root) throws Exception {
+        Path file = Files.write(root.resolve("latest.log"), new byte[] {(byte) 0xff});
+        Files.writeString(file, "\n[Trinity] Fabric shim degradations: 2", StandardOpenOption.APPEND);
+        assertThat(TrinityLogSummaryReport.fromLog(DoctorMain.readLog(file)).reportedCoreDegradations())
+            .isEqualTo(2);
+    }
+
+    @Test
+    void distinguishesMissingAndMixedComponents(@TempDir Path mods)
+            throws Exception {
+        String log = "[TrinityEarly] locator enabled; runtime artifact 'trinity-runtime-1.0.0-all.jar'";
+        assertThat(DoctorMain.componentAdvice(log, null)).isEmpty();
+        assertThat(DoctorMain.componentAdvice("[TrinityEarly] runtime mod file was not present during discovery", null))
+            .contains("trinity-runtime");
+        Files.createFile(mods.resolve("trinity-runtime-1.0.0-all.jar"));
+        assertThat(DoctorMain.componentAdvice(log, mods)).contains("early-locator");
+        String locator = "trinity-early-locator-1.0.0-rc.1-all.jar";
+        assertThat(DoctorMain.componentAdvice(log + "\n" + locator, null)).contains("Mixed Trinity versions");
+        Files.createFile(mods.resolve(locator));
+        assertThat(DoctorMain.componentAdvice(log, mods)).contains("same release", "1.0.0-rc.1");
+    }
+
+    @Test
+    void printsFixForCoreDegradationsOnly() {
+        assertThat(TrinityLogSummaryReport.fromLog("[Trinity] degraded: unknown API").formatSummary())
+            .contains("Fix:");
+        assertThat(TrinityLogSummaryReport.fromLog("[Trinity] optional-skipped: JEI").formatSummary())
+            .doesNotContain("Fix:");
+    }
 
     @Test
     void summarizesMixedModsDegradationsAndOptionalSkips() {
