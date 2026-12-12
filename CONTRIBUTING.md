@@ -1,0 +1,27 @@
+# 开发与贡献
+
+## 构建
+
+在仓库根目录使用 Gradle Wrapper。项目采用 **JDK 24** 工具链并以 Java 21 为编译目标。首次构建需要联网获取依赖、Minecraft 映射和 NeoForge 开发资源。
+
+```powershell
+.\gradlew.bat test :trinity-runtime-neoforge:trinityVerifyRuntimeArtifactSplit :trinity-installer:fatJar :trinity-doctor:jar
+```
+
+Linux 和 macOS 可将 `.\gradlew.bat` 换成 `./gradlew`。构建产物位于各模块的 `build/libs/` 下。隔离检查会构建并验证运行时与早期定位器两个 JAR。
+
+## 验证真实模组
+
+改动涉及模组发现、重映射、Mixin、事件或网络桥接时，运行严格 GameTest。任务会准备独立的测试目录和 [7 个固定版本的模组](trinity-runtime-neoforge/gradle/real-mods.json)。请使用专用目录，任务会写入测试配置和模组文件。
+
+```powershell
+.\gradlew.bat -PtrinityEarlyMixin -PtrinityGametest -PtrinityStrictRealMods -PtrinityServerRunDir=build/strict-gametest :trinity-runtime-neoforge:runServer
+```
+
+RC 1 的基准是 9 项验收通过。检查控制台的 `TRINITY GAMETEST PASSED` 和 `trinity-runtime-neoforge/build/strict-gametest/logs/latest.log` 中的 `TRINITY_STRICT_REAL_MOD_PASS`。客户端界面或联机改动还需记录实际客户端验证结果。
+
+## 提交变更
+
+- 复现兼容性问题时，记录最小模组组合、运行端、加载器及各模组版本。
+- 修复回归时，补上能重现问题的最小测试。新增真实模组时，同步更新版本清单、校验值和对应验收断言。
+- 提交 PR 时说明影响范围、执行过的命令、结果和待验证的场景。兼容范围有变化时更新[兼容矩阵](docs/rc-1.21.1-release-notes.md)。

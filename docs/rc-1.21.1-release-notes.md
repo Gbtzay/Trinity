@@ -2,11 +2,12 @@
 
 ## 运行环境与发布产物
 
-本版本面向 Minecraft 1.21.1 与 NeoForge 21.1.264，要求 Java 21 及以上运行环境。生产部署依赖三个独立构建产物，均由 Gradle 构建输出。
+本版本面向 Minecraft 1.21.1 与 NeoForge 21.1.264，要求 Java 21 及以上运行环境。[RC 1 发布页](https://github.com/Gbtzay/Trinity/releases/tag/v1.0.0-rc.1) 提供两个运行组件、可选安装器、诊断工具和 SHA-256 校验清单。
 
 - `trinity-runtime-1.0.0-rc.1-all.jar`（运行时主模组，位于 `trinity-runtime-neoforge/build/libs/`）
 - `trinity-early-locator-1.0.0-rc.1-all.jar`（服务层早期定位器与 `IDependencyLocator` SPI 提供者，位于 `trinity-runtime-neoforge/build/libs/`）
 - `trinity-installer-1.0.0-rc.1-all.jar`（独立安装器 CLI/GUI，位于 `trinity-installer/build/libs/`）
+- `trinity-doctor-1.0.0-rc.1.jar`（日志诊断工具，位于 `trinity-doctor/build/libs/`）
 
 Fabric API 兼容策略默认采用自托管垫片加官方 `fabric-api.jar` 路线（Option A）。Forgified Fabric API 路线（Option B）的实测评估与构建任务 `trinityFatRuntimeModFfapi` 归档于 [2026-12-12-fabric-api-strategy-option-b-evaluation.md](adr/2026-12-12-fabric-api-strategy-option-b-evaluation.md)。
 
@@ -22,7 +23,7 @@ Fabric API 兼容策略默认采用自托管垫片加官方 `fabric-api.jar` 路
 | FerriteCore | Fabric | `7.0.3` | 通过 | 通过 | `FastMapStateHolder` 早期 Mixin 与 Access Widener 转 Access Transformer |
 | Jade | Fabric | `15.10.6+fabric` | 通过 | 通过 | `KeyAccess` 注入、客户端按键绑定、`jade` 网络通道与 `assets/jade/jade_themes/dark.json` 读取 |
 | Mouse Tweaks | Forge | `1.21-2.26-forge` | 通过（服务端自动跳过） | 通过 | `@Mod` 发现、`MouseTweaksForge` 实例化与 `MinecraftForge.EVENT_BUS` 的 4 类 `ScreenEvent` 桥接 |
-| Chunky | Forge | `1.4.23` | 通过 | 服务端已验证 | 双端 `@Mod` 实例化、`ModList`/`FMLPaths` 垫片、`ServerStartingEvent`/`RegisterCommandsEvent` 桥接与 `/chunky` 命令注册 |
+| Chunky | Forge | `1.4.23` | 通过 | 待验证 | 服务端 `@Mod` 实例化、`ModList` 查询与 `/chunky` 命令注册 |
 
 ## RC 核心能力摘要
 
@@ -35,55 +36,39 @@ Fabric API 兼容策略默认采用自托管垫片加官方 `fabric-api.jar` 路
 
 ## 安装器升级、校验与回滚
 
-在已安装 NeoForge 21.1.264 基础配置的 `.minecraft` 目录中运行安装器，可传入可选的 SHA-256 参数进行安装前完整性校验。
+将发布页的安装器、运行时和早期定位器下载到同一目录。在此目录打开 PowerShell，将 `$instance` 改为实际实例目录，将 `$base` 改为 `versions/` 下对应的 NeoForge 配置目录名。示例使用发布页 `SHA256SUMS.txt` 中的值校验两个运行组件。
 
 ```powershell
-java -jar trinity-installer/build/libs/trinity-installer-1.0.0-rc.1-all.jar `
+$instance = 'D:\Minecraft\.minecraft'
+$base = 'neoforge-21.1.264'
+java -jar trinity-installer-1.0.0-rc.1-all.jar `
   --cli `
-  <minecraftDir> 1.0.0-rc.1 1.21.1 `
-  --production 1.21.1-neoforge-21.1.264 `
-  --runtime-mod trinity-runtime-neoforge/build/libs/trinity-runtime-1.0.0-rc.1-all.jar `
-  --early-locator trinity-runtime-neoforge/build/libs/trinity-early-locator-1.0.0-rc.1-all.jar `
-  --runtime-sha256 <runtimeSha256> `
-  --early-locator-sha256 <locatorSha256>
+  $instance 1.0.0-rc.1 1.21.1 `
+  --production $base `
+  --runtime-mod trinity-runtime-1.0.0-rc.1-all.jar `
+  --early-locator trinity-early-locator-1.0.0-rc.1-all.jar `
+  --runtime-sha256 58a1ff3e0a3ddbb23a68a4718e484893649bd72c6515e41cdf89d2b64d3ae57b `
+  --early-locator-sha256 05112dc8cbb2baa7fab702a45ab9ec8c7ecbf3d15d5c805472400d55fe80fb1c
 ```
 
+在启动器中选中 `Trinity-1.21.1`，添加 JVM 参数 `-Dtrinity.earlyMixin=true -Dtrinity.prod=true`。独立服务端按[快速安装](../README.md#快速安装)部署两个运行组件。
+
 若目标目录已存在旧版 `trinity-runtime-*.jar`、`trinity-early-locator-*.jar` 或 `Trinity-1.21.1.json`，安装器会在覆盖前将其备份至 `<minecraftDir>/.trinity/backups/upgrade-<timestamp>/`，自动清理旧版本残留 JAR，并在控制台输出对应的回滚恢复路径。
+
+回滚时先关闭游戏，移走新装的两个 JAR，将备份的 `mods/` 文件复制回实例的 `mods/`，再用备份中的 `profile.json` 还原 `versions/Trinity-1.21.1/Trinity-1.21.1.json`。仅还原备份目录中实际存在的文件。
 
 ## 诊断日志汇总工具
 
 使用 `trinity-doctor` 的 `DoctorMain` 可解析任意一次运行的 `latest.log` 或控制台日志，输出 NeoForge / Fabric / Forge 模组分类清单、核心降级诊断与可选集成跳过统计。
 
 ```powershell
-.\gradlew.bat --offline :trinity-doctor:jar
-java -cp trinity-doctor/build/libs/trinity-doctor-1.0.0-rc.1.jar `
-  org.trinityloader.doctor.DoctorMain <path-to-latest.log>
+java -cp trinity-doctor-1.0.0-rc.1.jar `
+  org.trinityloader.doctor.DoctorMain "$instance\logs\latest.log"
 ```
 
-## 全量回归验收命令
+## 回归验收
 
-在仓库根目录使用 PowerShell 执行完整构建、单元测试、产物隔离校验与 7 模组严格 GameTest（9 项验收断言）。
-
-```powershell
-.\gradlew.bat --offline --console=plain test `
-  :trinity-runtime-neoforge:trinityFatRuntimeMod `
-  :trinity-runtime-neoforge:trinityEarlyLocatorJar `
-  :trinity-runtime-neoforge:trinityVerifyRuntimeArtifactSplit `
-  :trinity-installer:fatJar
-
-.\gradlew.bat --offline --console=plain `
-  -PtrinityEarlyMixin -PtrinityGametest -PtrinityStrictRealMods `
-  -PtrinityServerRunDir=build/beta-p4-gametest-server `
-  :trinity-runtime-neoforge:runServer
-```
-
-离线打包双端（6 模组冷启动与热启动缓存复用验收）可执行以下脚本序列。
-
-```powershell
-python build/alpha-production/prepare.py rc-final --port 25576
-python build/alpha-production/launch.py rc-final cold pair
-python build/alpha-production/launch.py rc-final warm pair
-```
+按[贡献指南](../CONTRIBUTING.md)执行单元测试、产物隔离校验和 7 模组严格 GameTest。打包联机验证另需本地客户端与独立服务端实例，使用兼容矩阵中前六个模组，分别检查首次启动和复用缓存后的联机结果。
 
 ## 已知边界
 

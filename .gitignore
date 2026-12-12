@@ -5,6 +5,7 @@ out/
 .idea/
 *.iml
 .vscode/
+/.zcode/
 .DS_Store
 run-server/
 trinity-runtime-neoforge/run-server/

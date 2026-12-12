@@ -139,6 +139,14 @@ configurations.matching { it.name.endsWith("AdditionalRuntimeClasspath") }.confi
     project.dependencies.add(name, project.files(trinityEarlyLocatorJar.flatMap { it.archiveFile }))
 }
 
+// Reused run directories may contain test mods from an earlier project version.
+def removeOldTestMods = { File runDir ->
+    delete(fileTree(new File(runDir, "mods")) {
+        include("trinity-testmod-fabric-*.jar", "trinity-testmod-neoforge-*.jar")
+        exclude("trinity-testmod-fabric-remapped.jar", "*-${project.version}.jar")
+    })
+}
+
 // Server smoke-test scaffolding: EULA, offline mode, and test mod jars.
 tasks.register("trinityPrepareServerRun") {
     outputs.upToDateWhen { false }
@@ -162,7 +170,7 @@ tasks.register("trinityPrepareServerRun") {
         // the remapped shadow jar (NeoForge mod form, mixin registered through
         // its mods.toml) coexist: Trinity discovers and initializes the mod
         // from the raw jar, while FML merges the shadow jar's mixin.
-        delete(file("${runDir}/mods/trinity-testmod-fabric-${project.version}.jar"))
+        removeOldTestMods(runDir)
         def serverMods = selectedMods("trinityServerMods")
         (realModFiles - serverMods).each { delete(new File(runDir, "mods/${it}")) }
         copy {
@@ -178,13 +186,11 @@ tasks.register("trinityPrepareServerRun") {
     }
 }
 
-tasks.register("trinityCopyTestMods", Copy) {
+tasks.register("trinityCopyTestMods", Sync) {
     group = "trinity"
     description = "Collects built test mod jars into build/test-mods."
-    dependsOn(":trinity-testmod-fabric:jar", ":trinity-testmod-neoforge:jar")
-    from(project(":trinity-testmod-fabric").layout.buildDirectory.dir("libs"))
-    from(project(":trinity-testmod-neoforge").layout.buildDirectory.dir("libs"))
-    include("**/trinity-testmod-*.jar")
+    from(project(":trinity-testmod-fabric").tasks.named("jar"))
+    from(project(":trinity-testmod-neoforge").tasks.named("jar"))
     into(layout.buildDirectory.dir("test-mods"))
 }
 
@@ -248,13 +254,14 @@ tasks.register("trinityVerifyGametest") {
             throw new GradleException("Server log not found: ${logFile}")
         }
         def log = logFile.getText("UTF-8")
-        // 2 base tests; +2 real-mod tests when the full mod set is staged.
+        // Strict runs require the two base tests and seven real-mod checks.
         def match = log =~ /All (\d+) required tests passed/
         if (!match) {
             throw new GradleException("GameTest run FAILED - results marker missing")
         }
         def passed = match[0][1] as int
-        if (passed < 2) {
+        int minimum = project.hasProperty("trinityStrictRealMods") ? 9 : 2
+        if (passed < minimum) {
             throw new GradleException("GameTest run FAILED - only ${passed} test(s) passed")
         }
         if (project.hasProperty("trinityStrictRealMods")) {
@@ -264,7 +271,8 @@ tasks.register("trinityVerifyGametest") {
                 "TRINITY_STRICT_REAL_MOD_PASS ferritecore",
                 "TRINITY_STRICT_REAL_MOD_PASS jade",
                 "TRINITY_STRICT_REAL_MOD_PASS mousetweaks",
-                "TRINITY_STRICT_REAL_MOD_PASS chunky"
+                "TRINITY_STRICT_REAL_MOD_PASS chunky",
+                "TRINITY_STRICT_REAL_MOD_PASS fabric_resources_and_zero_degradations"
             ]
             if (project.hasProperty("trinityEarlyMixin")) {
                 requiredMarkers.addAll([
@@ -451,7 +459,7 @@ tasks.register("trinityPrepareClientRun") {
     doLast {
         def runDir = clientRunDir
         runDir.mkdirs()
-        delete(file("${runDir}/mods/trinity-testmod-fabric-${project.version}.jar"))
+        removeOldTestMods(runDir)
         // Experiment switch: -PtrinityClientMods="a.jar,b.jar" selects the
         // real mods to stage (default: all); -PtrinityNoTestMods drops the
         // Trinity test mods so the runtime runs against NeoForge alone.
