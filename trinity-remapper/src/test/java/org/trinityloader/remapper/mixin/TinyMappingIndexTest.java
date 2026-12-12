@@ -65,6 +65,42 @@ public class TinyMappingIndexTest {
     }
 
     @Test
+    void remapsCompleteBinaryNamesInOwnersArraysAndAdjacentDescriptorTypes() {
+        TinyMappingIndex index = TinyMappingIndex.parse(TINY + """
+            c\tnet/minecraft/class_1799$class_1\tnet/minecraft/world/item/ItemStack$Data
+            c\tnet/minecraft/class_1799$class_1$2\tnet/minecraft/world/item/ItemStack$Data$2
+            """);
+
+        assertThat(index.remapString("Lnet/minecraft/class_1799$class_1;method_7947(I[Lnet/minecraft/class_1799$class_1$2;Lnet/minecraft/class_1269;)V"))
+            .isEqualTo("Lnet/minecraft/world/item/ItemStack$Data;getCount(I[Lnet/minecraft/world/item/ItemStack$Data$2;Lnet/minecraft/world/item/InteractionResult;)V");
+        assertThat(index.remapString("net.minecraft.class_1799$class_1"))
+            .isEqualTo("net.minecraft.world.item.ItemStack$Data");
+        assertThat(index.remapString("field_7799:[Lnet/minecraft/class_1799$class_1;"))
+            .isEqualTo("count:[Lnet/minecraft/world/item/ItemStack$Data;");
+        assertThat(index.remapString("(ILnet/minecraft/class_1799;)Lnet/minecraft/class_1799$class_1;"))
+            .isEqualTo("(ILnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack$Data;");
+        for (String unknown : new String[] {"net/minecraft/class_1799$Unknown", "Lother/mod/class_1799;",
+            "helper_method_7947", "field_7799Extra", "message about method_7947", "method_7947()I is optional",
+            "(unused) Lnet/minecraft/class_1799;"}) {
+            assertThat(index.remapString(unknown)).isEqualTo(unknown);
+        }
+    }
+
+    @Test
+    void resolvesQualifiedMembersAgainstTheirOwnerAndDescriptor() {
+        TinyMappingIndex index = TinyMappingIndex.parse(TINY + """
+            c\tnet/minecraft/class_22\ttest/Other
+            \tm\t(I)V\tmethod_7947\tsetCount
+            """);
+
+        assertThat(index.remapString("net/minecraft/class_22.method_7947(I)V")).isEqualTo("test/Other.setCount(I)V");
+        assertThat(index.remapString("Lnet/minecraft/class_1799;method_7947()I"))
+            .isEqualTo("Lnet/minecraft/world/item/ItemStack;getCount()I");
+        assertThat(index.remapString("Lmod/Foreign;method_7947(Lnet/minecraft/class_1799;)V"))
+            .isEqualTo("Lmod/Foreign;method_7947(Lnet/minecraft/world/item/ItemStack;)V");
+    }
+
+    @Test
     void testLoadsFromFile(@TempDir Path tempDir) throws IOException {
         Path file = tempDir.resolve("mappings.tiny");
         Files.writeString(file, TINY);

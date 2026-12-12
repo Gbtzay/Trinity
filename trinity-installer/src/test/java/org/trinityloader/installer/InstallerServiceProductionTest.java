@@ -46,26 +46,34 @@ public class InstallerServiceProductionTest {
         assertThat(found.get(0).neoforgeVersion()).isEqualTo("21.1.264");
     }
 
+    private static Path fakeEarlyLocator(Path dir) throws Exception {
+        Path jar = dir.resolve("trinity-early-locator-all.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new ZipEntry(
+                "META-INF/services/net.neoforged.neoforgespi.locating.IDependencyLocator"));
+            out.write("org.trinityloader.runtime.neoforge.locator.TrinityEarlyLocator\n"
+                .getBytes());
+            out.closeEntry();
+        }
+        return jar;
+    }
+
     @Test
-    void testProductionInstallInheritsNeoForgeAndDeploysMod(@TempDir Path tempDir) throws Exception {
+    void testProductionInstallDeploysRuntimeAndEarlyLocator(@TempDir Path tempDir) throws Exception {
         fakeNeoForgeInstall(tempDir);
         Path runtimeMod = fakeRuntimeMod(tempDir);
+        Path earlyLocator = fakeEarlyLocator(tempDir);
 
         InstallerService.InstallResult result = new InstallerService().installProduction(
             tempDir, "1.0.0", "1.21.1",
             new InstallerService.NeoForgeInstall("1.21.1-neoforge-21.1.264", "21.1.264"),
-            runtimeMod);
+            runtimeMod, earlyLocator);
 
-        // Library deployed under libraries/
         assertThat(result.libraryJar()).exists();
-        assertThat(result.libraryJar().toString().replace('\\', '/'))
-            .contains("libraries/org/trinityloader/trinity-loader/1.0.0");
+        Path modsDir = tempDir.resolve("mods");
+        assertThat(modsDir.resolve("trinity-runtime-all.jar")).exists();
+        assertThat(modsDir.resolve("trinity-early-locator-all.jar")).exists();
 
-        // Runtime mod deployed into mods/
-        Path deployedMod = tempDir.resolve("mods").resolve("trinity-runtime-all.jar");
-        assertThat(deployedMod).exists();
-
-        // Profile inherits from the NeoForge base and carries Trinity arguments
         JsonObject json = JsonParser.parseString(Files.readString(result.profileJson())).getAsJsonObject();
         assertThat(json.get("id").getAsString()).isEqualTo("Trinity-1.21.1");
         assertThat(json.get("inheritsFrom").getAsString()).isEqualTo("1.21.1-neoforge-21.1.264");
@@ -73,8 +81,33 @@ public class InstallerServiceProductionTest {
             .contains("--trinity.version", "1.0.0");
         assertThat(json.getAsJsonArray("libraries").get(0).getAsJsonObject().get("name").getAsString())
             .isEqualTo("org.trinityloader:trinity-loader:1.0.0");
-        // Production profiles do not override the main class (FML owns it).
         assertThat(json.has("mainClass")).isFalse();
+    }
+
+    @Test
+    void testProductionInstallRejectsMissingRuntimeModJar(@TempDir Path tempDir) throws Exception {
+        fakeNeoForgeInstall(tempDir);
+        Path earlyLocator = fakeEarlyLocator(tempDir);
+
+        assertThatThrownBy(() -> new InstallerService().installProduction(
+            tempDir, "1.0.0", "1.21.1",
+            new InstallerService.NeoForgeInstall("1.21.1-neoforge-21.1.264", "21.1.264"),
+            tempDir.resolve("does-not-exist.jar"), earlyLocator))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Runtime mod jar not found");
+    }
+
+    @Test
+    void testProductionInstallRejectsMissingEarlyLocatorJar(@TempDir Path tempDir) throws Exception {
+        fakeNeoForgeInstall(tempDir);
+        Path runtimeMod = fakeRuntimeMod(tempDir);
+
+        assertThatThrownBy(() -> new InstallerService().installProduction(
+            tempDir, "1.0.0", "1.21.1",
+            new InstallerService.NeoForgeInstall("1.21.1-neoforge-21.1.264", "21.1.264"),
+            runtimeMod, tempDir.resolve("does-not-exist.jar")))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Early locator jar not found");
     }
 
     @Test
@@ -89,14 +122,56 @@ public class InstallerServiceProductionTest {
     }
 
     @Test
-    void testProductionInstallRejectsMissingModJar(@TempDir Path tempDir) throws Exception {
+    void testProductionInstallVerifiesSha256AndRejectsMismatch(@TempDir Path tempDir) throws Exception {
         fakeNeoForgeInstall(tempDir);
+        Path runtimeMod = fakeRuntimeMod(tempDir);
+        Path earlyLocator = fakeEarlyLocator(tempDir);
+        String runtimeSha = InstallerService.sha256Hex(runtimeMod);
+        String locatorSha = InstallerService.sha256Hex(earlyLocator);
+        var base = new InstallerService.NeoForgeInstall("1.21.1-neoforge-21.1.264", "21.1.264");
 
         assertThatThrownBy(() -> new InstallerService().installProduction(
-            tempDir, "1.0.0", "1.21.1",
-            new InstallerService.NeoForgeInstall("1.21.1-neoforge-21.1.264", "21.1.264"),
-            tempDir.resolve("does-not-exist.jar")))
+            tempDir, "1.0.0", "1.21.1", base, runtimeMod, earlyLocator,
+            "0000000000000000000000000000000000000000000000000000000000000000", locatorSha))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Runtime mod jar not found");
+            .hasMessageContaining("SHA-256 mismatch");
+        assertThat(tempDir.resolve("mods")).doesNotExist();
+
+        InstallerService.InstallResult ok = new InstallerService().installProduction(
+            tempDir, "1.0.0", "1.21.1", base, runtimeMod, earlyLocator, runtimeSha, locatorSha);
+        assertThat(ok.runtimeModSha256()).isEqualTo(runtimeSha);
+        assertThat(ok.earlyLocatorSha256()).isEqualTo(locatorSha);
+        assertThat(ok.backupDir()).isNull();
+    }
+
+    @Test
+    void testProductionUpgradeBacksUpAndRemovesStaleJars(@TempDir Path tempDir) throws Exception {
+        fakeNeoForgeInstall(tempDir);
+        Path v1Dir = Files.createDirectories(tempDir.resolve("src-v1"));
+        Path v2Dir = Files.createDirectories(tempDir.resolve("src-v2"));
+        Path runtimeV1 = v1Dir.resolve("trinity-runtime-1.0.0-all.jar");
+        Path locatorV1 = v1Dir.resolve("trinity-early-locator-1.0.0-all.jar");
+        Files.copy(fakeRuntimeMod(v1Dir), runtimeV1);
+        Files.copy(fakeEarlyLocator(v1Dir), locatorV1);
+        Path runtimeV2 = v2Dir.resolve("trinity-runtime-1.0.1-all.jar");
+        Path locatorV2 = v2Dir.resolve("trinity-early-locator-1.0.1-all.jar");
+        Files.copy(fakeRuntimeMod(v2Dir), runtimeV2);
+        Files.copy(fakeEarlyLocator(v2Dir), locatorV2);
+        var base = new InstallerService.NeoForgeInstall("1.21.1-neoforge-21.1.264", "21.1.264");
+
+        InstallerService service = new InstallerService();
+        service.installProduction(tempDir, "1.0.0", "1.21.1", base, runtimeV1, locatorV1);
+        InstallerService.InstallResult upgraded =
+            service.installProduction(tempDir, "1.0.1", "1.21.1", base, runtimeV2, locatorV2);
+
+        Path modsDir = tempDir.resolve("mods");
+        assertThat(modsDir.resolve("trinity-runtime-1.0.1-all.jar")).exists();
+        assertThat(modsDir.resolve("trinity-early-locator-1.0.1-all.jar")).exists();
+        assertThat(modsDir.resolve("trinity-runtime-1.0.0-all.jar")).doesNotExist();
+        assertThat(modsDir.resolve("trinity-early-locator-1.0.0-all.jar")).doesNotExist();
+        assertThat(upgraded.backupDir()).isNotNull().isDirectory();
+        assertThat(upgraded.backupDir().resolve("mods").resolve("trinity-runtime-1.0.0-all.jar")).exists();
+        assertThat(upgraded.backupDir().resolve("profile.json")).exists();
+        assertThat(upgraded.rollbackHint()).contains("restore");
     }
 }

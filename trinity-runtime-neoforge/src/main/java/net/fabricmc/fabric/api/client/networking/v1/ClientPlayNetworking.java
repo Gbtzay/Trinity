@@ -39,7 +39,7 @@ public final class ClientPlayNetworking {
     }
 
     /** Handler mirroring Fabric API's {@code PlayPayloadHandler}. */
-    public interface PlayPayloadHandler<T> {
+    public interface PlayPayloadHandler<T extends CustomPacketPayload> {
         void receive(T payload, Context context);
     }
 

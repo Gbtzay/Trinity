@@ -4,7 +4,7 @@ plugins {
 
 allprojects {
     group = "org.trinityloader"
-    version = "1.0.0-SNAPSHOT"
+    version = "1.0.0-rc.1"
 
     repositories {
         mavenCentral()

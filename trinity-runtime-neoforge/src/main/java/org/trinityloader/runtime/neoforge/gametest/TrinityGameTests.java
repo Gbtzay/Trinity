@@ -23,6 +23,7 @@ import java.util.function.Supplier;
  *       and can be placed as a block - the full registration path works.</li>
  * </ul>
  */
+@net.neoforged.neoforge.gametest.PrefixGameTestTemplate(false)
 public final class TrinityGameTests {
     private static final Logger LOGGER = LoggerFactory.getLogger("TrinityGameTests");
 

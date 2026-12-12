@@ -35,13 +35,18 @@ public final class IntermediaryClasspathProvider {
      * @return intermediary-namespaced game jars for the remap classpath
      */
     public static List<Path> provide(Path cacheDir) {
-        List<Path> located = GameJarLocator.locate();
+        return provide(cacheDir, null);
+    }
+
+    static List<Path> provide(Path cacheDir, Path discoveredMinecraftJar) {
+        List<Path> explicit = GameJarLocator.explicitIntermediaryJars();
+        if (!explicit.isEmpty()) {
+            return explicit;
+        }
+        List<Path> located = discoveredMinecraftJar != null && Files.isRegularFile(discoveredMinecraftJar)
+            ? List.of(discoveredMinecraftJar) : GameJarLocator.locateRuntimeGameJars();
         if (located.isEmpty()) {
             return List.of();
-        }
-        if (System.getProperty("trinity.intermediaryGameJars") != null) {
-            // Dev: the explicit jars are already intermediary-namespaced.
-            return located;
         }
 
         try {
@@ -61,20 +66,23 @@ public final class IntermediaryClasspathProvider {
             Path intermediaryDir = cacheDir.resolve("game-intermediary");
             Files.createDirectories(intermediaryDir);
             List<Path> out = new ArrayList<>();
-            int index = 0;
             for (Path gameJar : located) {
                 Path target = intermediaryDir.resolve(
-                    "game-" + (index++) + "-" + hash + "-intermediary.jar");
+                    gameJar.getFileName() + "-" + Files.size(gameJar) + "-"
+                        + Files.getLastModifiedTime(gameJar).toMillis() + "-" + hash + "-intermediary.jar");
                 if (!Files.exists(target)) {
                     org.slf4j.LoggerFactory.getLogger("Trinity").info(
                         "[Trinity] First launch: building intermediary classpath jar from {} (one-time)",
                         gameJar.getFileName());
-                    Path temp = intermediaryDir.resolve(
-                        "." + target.getFileName() + ".tmp.jar");
-                    new TrinityRemapEngine(mapping, "named", "intermediary")
-                        .withClasspathJars(List.of())
-                        .remap(gameJar, temp);
-                    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                    Path staging = Files.createTempDirectory(intermediaryDir, ".game-");
+                    Path temp = staging.resolve("game.jar");
+                    try {
+                        new TrinityRemapEngine(mapping, "named", "intermediary").remap(gameJar, temp);
+                        Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                    } finally {
+                        Files.deleteIfExists(temp);
+                        Files.deleteIfExists(staging);
+                    }
                 }
                 out.add(target);
             }

@@ -45,8 +45,17 @@ public final class TrinityLoaderImpl implements FabricLoader {
 
     /** Scan-time instance: no mods resolved yet, mapping lookups pass through. */
     public TrinityLoaderImpl(EnvType envType, Path gameDir) {
-        this(envType, gameDir, List.of(), TinyMappingIndex.empty(),
+        this(envType, gameDir, List.of(), loadEarlyMappingIndex(),
             Map.of(), TrinityLoaderImpl.class.getClassLoader());
+    }
+
+    private static TinyMappingIndex loadEarlyMappingIndex() {
+        try {
+            return TinyMappingIndex.load(
+                org.trinityloader.remapper.engine.BuiltinMappingResolver.getOrExtractMapping("1.21.1"));
+        } catch (Exception ignored) {
+            return TinyMappingIndex.empty();
+        }
     }
 
     public TrinityLoaderImpl(EnvType envType, Path gameDir, List<ModEntry> mods,
@@ -149,7 +158,19 @@ public final class TrinityLoaderImpl implements FabricLoader {
 
     @Override
     public boolean isModLoaded(String modId) {
-        return containers.containsKey(Objects.requireNonNull(modId, "modId"));
+        String id = Objects.requireNonNull(modId, "modId");
+        if (containers.containsKey(id)) {
+            return true;
+        }
+        try {
+            var modList = net.neoforged.fml.ModList.get();
+            if (modList != null && (modList.isLoaded(id) || modList.isLoaded(id.replace('-', '_')))) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+            // ModList is unavailable during early locator scanning.
+        }
+        return false;
     }
 
     @Override
@@ -323,13 +344,23 @@ public final class TrinityLoaderImpl implements FabricLoader {
         }
 
         @Override
-        public String mapFieldName(String fromNamespace, String fieldName, String fieldDescriptor) {
-            return fieldName;
+        public String mapFieldName(String namespace, String owner, String name, String descriptor) {
+            Objects.requireNonNull(name, "name must not be null");
+            if ("intermediary".equals(namespace)) {
+                String ownerInternal = owner == null ? "" : owner.replace('.', '/');
+                return index.remapQualifiedFieldName(ownerInternal, name, descriptor == null ? "" : descriptor);
+            }
+            return name;
         }
 
         @Override
-        public String mapMethodName(String fromNamespace, String methodName, String methodDescriptor) {
-            return methodName;
+        public String mapMethodName(String namespace, String owner, String name, String descriptor) {
+            Objects.requireNonNull(name, "name must not be null");
+            if ("intermediary".equals(namespace)) {
+                String ownerInternal = owner == null ? "" : owner.replace('.', '/');
+                return index.remapQualifiedMethodName(ownerInternal, name, descriptor == null ? "" : descriptor);
+            }
+            return name;
         }
     }
 }

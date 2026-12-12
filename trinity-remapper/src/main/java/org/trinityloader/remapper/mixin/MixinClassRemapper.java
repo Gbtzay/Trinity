@@ -2,6 +2,7 @@ package org.trinityloader.remapper.mixin;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -23,32 +24,26 @@ import java.util.Objects;
  * annotation values are already handled by the remap stage.
  */
 public final class MixinClassRemapper {
+    private static final String MIXIN = "Lorg/spongepowered/asm/mixin/";
+    private static final String INJECTION = MIXIN + "injection/";
     private final TinyMappingIndex index;
-    /**
-     * Per-mixin-class string-target remaps extracted from the mod's refmaps
-     * (yarn -> intermediary for targets the pattern-based remapper cannot
-     * see, e.g. synthetic yarn nested classes). Key: mixin class internal
-     * name; inner map: original string -> replacement.
-     */
     private Map<String, Map<String, String>> targetRemaps = Map.of();
 
     public MixinClassRemapper(TinyMappingIndex index) {
         this.index = Objects.requireNonNull(index, "index must not be null");
     }
 
-    /** Installs refmap-derived target remaps (call before remapping classes). */
+    /** Installs the original selector keys and their targets, indexed by mixin internal name. */
     public void setTargetRemaps(Map<String, Map<String, String>> targetRemaps) {
         this.targetRemaps = targetRemaps == null ? Map.of() : targetRemaps;
     }
-
-    private String currentClassName;
 
     public byte[] remap(byte[] classBytes) {
         Objects.requireNonNull(classBytes, "classBytes must not be null");
 
         ClassNode node = new ClassNode();
         new ClassReader(classBytes).accept(node, 0);
-        currentClassName = node.name;
+        Map<String, String> selectors = targetRemaps.getOrDefault(node.name, Map.of());
 
         boolean changed = false;
 
@@ -85,15 +80,15 @@ public final class MixinClassRemapper {
             }
         }
 
-        changed |= remapAnnotationList(node.visibleAnnotations);
-        changed |= remapAnnotationList(node.invisibleAnnotations);
+        changed |= remapAnnotationList(node.visibleAnnotations, selectors);
+        changed |= remapAnnotationList(node.invisibleAnnotations, selectors);
         for (MethodNode method : node.methods) {
-            changed |= remapAnnotationList(method.visibleAnnotations);
-            changed |= remapAnnotationList(method.invisibleAnnotations);
+            changed |= remapAnnotationList(method.visibleAnnotations, selectors);
+            changed |= remapAnnotationList(method.invisibleAnnotations, selectors);
         }
         for (FieldNode field : node.fields) {
-            changed |= remapAnnotationList(field.visibleAnnotations);
-            changed |= remapAnnotationList(field.invisibleAnnotations);
+            changed |= remapAnnotationList(field.visibleAnnotations, selectors);
+            changed |= remapAnnotationList(field.invisibleAnnotations, selectors);
         }
 
         if (!changed) {
@@ -105,27 +100,33 @@ public final class MixinClassRemapper {
         return writer.toByteArray();
     }
 
-    private boolean remapAnnotationList(List<AnnotationNode> annotations) {
+    private boolean remapAnnotationList(List<AnnotationNode> annotations, Map<String, String> selectors) {
         if (annotations == null || annotations.isEmpty()) {
             return false;
         }
         boolean changed = false;
         for (AnnotationNode annotation : annotations) {
-            changed |= remapAnnotationValues(annotation);
+            changed |= remapAnnotationValues(annotation, selectors, true);
         }
         return changed;
     }
 
-    private boolean remapAnnotationValues(AnnotationNode annotation) {
+    private boolean remapAnnotationValues(AnnotationNode annotation, Map<String, String> selectors, boolean enabled) {
         if (annotation == null || annotation.values == null) {
             return false;
         }
         boolean changed = false;
         List<Object> values = annotation.values;
-        for (int i = 0; i < values.size(); i++) {
-            Object remapped = remapSingleValue(values.get(i));
+        for (int i = 0; i < values.size(); i += 2) {
+            if ("remap".equals(values.get(i)) && values.get(i + 1) instanceof Boolean remap) {
+                enabled = remap;
+            }
+        }
+        for (int i = 0; i < values.size(); i += 2) {
+            String key = (String) values.get(i);
+            Object remapped = remapSingleValue(values.get(i + 1), annotation.desc, key, selectors, enabled);
             if (remapped != null) {
-                values.set(i, remapped);
+                values.set(i + 1, remapped);
                 changed = true;
             }
         }
@@ -136,39 +137,20 @@ public final class MixinClassRemapper {
      * Remaps one annotation value. Returns the replacement, or {@code null}
      * when the value was unchanged.
      */
-    private Object remapSingleValue(Object value) {
+    private Object remapSingleValue(Object value, String annotation, String key, Map<String, String> selectors, boolean enabled) {
         if (value instanceof String string) {
-            String mapped = index.remapString(string);
-            if (!mapped.equals(string)) {
-                return mapped;
-            }
-            // Fall back to the refmap: whole-class target strings in yarn form
-            // (e.g. net.minecraft.server.world.ServerWorld$ServerEntityHandler)
-            // carry no class_NNNN token and are invisible to the pattern-based
-            // remapper.
-            var perClass = targetRemaps.get(currentClassName);
-            if (perClass != null) {
-                String viaRefmap = perClass.get(string);
-                if (viaRefmap != null && !viaRefmap.equals(string)) {
-                    return viaRefmap.replace('/', '.').equals(string) ? viaRefmap : viaRefmap;
-                }
-            }
-            return null;
+            return enabled ? remapSelector(annotation, key, string, selectors) : null;
         }
-        if (value instanceof org.objectweb.asm.Type type) {
-            // TinyRemapper leaves annotation Type values untouched; class
-            // targets like @Mixin(class_1799.class) must be remapped here.
+        if (value instanceof Type type) {
             String mapped = index.remapString(type.getDescriptor());
-            return mapped.equals(type.getDescriptor())
-                ? null
-                : org.objectweb.asm.Type.getType(mapped);
+            return mapped.equals(type.getDescriptor()) ? null : Type.getType(mapped);
         }
         if (value instanceof List<?> nested) {
             @SuppressWarnings("unchecked")
             List<Object> nestedList = (List<Object>) nested;
             List<Object> replacement = null;
             for (int j = 0; j < nestedList.size(); j++) {
-                Object remapped = remapSingleValue(nestedList.get(j));
+                Object remapped = remapSingleValue(nestedList.get(j), annotation, key, selectors, enabled);
                 if (remapped != null) {
                     if (replacement == null) {
                         replacement = new ArrayList<>(nestedList);
@@ -179,9 +161,36 @@ public final class MixinClassRemapper {
             return replacement;
         }
         if (value instanceof AnnotationNode nestedAnnotation) {
-            return remapAnnotationValues(nestedAnnotation)
+            return remapAnnotationValues(nestedAnnotation, selectors, enabled)
                 ? nestedAnnotation : null;
         }
         return null;
+    }
+
+    private String remapSelector(String annotation, String key, String source, Map<String, String> selectors) {
+        String mapped;
+        if (annotation.equals(MIXIN + "Mixin;") && key.equals("targets")) {
+            String lookup = selectors.get(source);
+            if (lookup == null) {
+                String alternate = source.contains("/") ? source.replace('/', '.') : source.replace('.', '/');
+                lookup = selectors.getOrDefault(alternate, source);
+            }
+            mapped = index.remapString(lookup);
+            mapped = source.contains(".") ? mapped.replace('/', '.') : mapped.replace('.', '/');
+        } else if ((key.equals("method") && (annotation.startsWith(INJECTION)
+                || annotation.startsWith("Lcom/llamalad7/mixinextras/injector/")))
+                || (annotation.equals(INJECTION + "At;") && key.equals("target"))) {
+            mapped = index.remapString(selectors.getOrDefault(source, source));
+        } else if ((key.equals("value") && (annotation.equals(MIXIN + "gen/Accessor;")
+                || annotation.equals(MIXIN + "gen/Invoker;") || annotation.equals(INJECTION + "Desc;")))
+                || (annotation.equals(MIXIN + "Shadow;") && key.equals("aliases"))) {
+            // Accessors and aliases take member names. The refmap can qualify that name with an owner and descriptor.
+            mapped = TinyMappingIndex.memberName(index.remapString(selectors.getOrDefault(source, source)));
+        } else {
+            return null;
+        }
+        // With a live refmap Mixin looks up the baked string once more. Preserve
+        // the source key if the replacement itself is a different lookup key.
+        return mapped.equals(source) || selectors.containsKey(mapped) ? null : mapped;
     }
 }

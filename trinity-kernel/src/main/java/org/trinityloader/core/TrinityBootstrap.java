@@ -43,7 +43,7 @@ public final class TrinityBootstrap {
      * application, META-INF handling). Bump when engine behavior changes so
      * cached remapped jars are regenerated.
      */
-    public static final int REMAP_ENGINE_REVISION = 4;
+    public static final int REMAP_ENGINE_REVISION = 6;
 
     private final Path gameDir;
     private final EnvType envType;
@@ -91,7 +91,7 @@ public final class TrinityBootstrap {
      * changed, regenerated, or empty classpath must invalidate cached remapped
      * jars because member mappings resolve against these classes.
      */
-    private String remapClasspathFingerprint() {
+    public static String remapClasspathFingerprint(List<Path> remapClasspathJars) {
         if (remapClasspathJars.isEmpty()) {
             return "noclasspath";
         }
@@ -186,7 +186,7 @@ public final class TrinityBootstrap {
         }
         RemapCacheManager remapCache = new RemapCacheManager(cacheDir,
             trinityVersion + "+r" + REMAP_ENGINE_REVISION + "+" + mappingIdentity
-                + "+" + remapClasspathFingerprint());
+                + "+" + remapClasspathFingerprint(remapClasspathJars));
         TrinityRemapEngine remapEngine = new TrinityRemapEngine().withClasspathJars(remapClasspathJars);
         List<Path> classpathJars = new ArrayList<>();
 
@@ -296,14 +296,7 @@ public final class TrinityBootstrap {
             TinyMappingIndex index = TinyMappingIndex.load(
                 org.trinityloader.remapper.engine.BuiltinMappingResolver
                     .getOrExtractMapping(minecraftVersion));
-            Files.createDirectories(workDir);
-            String sha = RemapCacheManager.computeSha256(remappedJar);
-            Path output = workDir.resolve(
-                sanitize(mod.id()) + "-" + sanitize(mod.version()) + "-"
-                    + sha.substring(0, 16) + "-mixin.jar");
-            if (!Files.exists(output)) {
-                new MixinRemapProcessor().apply(remappedJar, output, index);
-            }
+            Path output = cacheRemappedMixins(mod, remappedJar, workDir, index);
             auditMixins(mod, output);
             return output;
         } catch (Exception e) {
@@ -311,6 +304,31 @@ public final class TrinityBootstrap {
                 + ": " + e.getMessage() + " - proceeding without mixin remap");
             return remappedJar;
         }
+    }
+
+    /** Both discovery phases must publish and reuse the same post-processed jar. */
+    public static Path cacheRemappedMixins(ModMetadata mod, Path input, Path workDir, TinyMappingIndex index)
+            throws Exception {
+        Files.createDirectories(workDir);
+        String sha = RemapCacheManager.computeSha256(input);
+        String mapping = org.trinityloader.remapper.engine.BuiltinMappingResolver.mappingSignature();
+        Path output = workDir.resolve(sanitize(mod.id()) + "-" + sanitize(mod.version()) + "-"
+            + sha.substring(0, 16) + "-r" + REMAP_ENGINE_REVISION + "-" + mapping + "-mixin.jar");
+        if (!Files.isRegularFile(output)) {
+            Path temp = Files.createTempFile(workDir, ".mixin-", ".jar");
+            try {
+                new MixinRemapProcessor().apply(input, temp, index);
+                try {
+                    Files.move(temp, output, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                    Files.move(temp, output, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temp);
+            }
+        }
+        return output;
     }
 
 
@@ -326,7 +344,9 @@ public final class TrinityBootstrap {
             if (auditJars.isEmpty()) {
                 return;
             }
-            var findings = new org.trinityloader.remapper.mixin.MixinAudit(auditJars)
+            boolean dedicatedServer = envType == EnvType.SERVER;
+            var findings = new org.trinityloader.remapper.mixin.MixinAudit(
+                auditJars, parentClassLoader, dedicatedServer)
                 .audit(remappedJar);
             for (var finding : findings) {
                 String where = "mixin-target " + finding.mixinClass() + " -> "

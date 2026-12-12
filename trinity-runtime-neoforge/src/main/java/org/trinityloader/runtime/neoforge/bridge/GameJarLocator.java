@@ -35,6 +35,11 @@ public final class GameJarLocator {
      * <p>Set via {@code -Dtrinity.intermediaryGameJars=<path>[;<path>]}.</p>
      */
     public static List<Path> locate() {
+        List<Path> explicitJars = explicitIntermediaryJars();
+        return explicitJars.isEmpty() ? locateRuntimeGameJars() : explicitJars;
+    }
+
+    static List<Path> explicitIntermediaryJars() {
         String explicit = System.getProperty("trinity.intermediaryGameJars");
         if (explicit != null && !explicit.isBlank()) {
             List<Path> jars = new ArrayList<>();
@@ -55,28 +60,7 @@ public final class GameJarLocator {
             }
         }
 
-        List<Path> jars = new ArrayList<>();
-        for (String probe : PROBE_CLASSES) {
-            try {
-                Class<?> clazz = Class.forName(probe, false,
-                    GameJarLocator.class.getClassLoader());
-                var codeSource = clazz.getProtectionDomain().getCodeSource();
-                if (codeSource == null) {
-                    continue;
-                }
-                URL source = codeSource.getLocation();
-                if (source == null) {
-                    continue;
-                }
-                Path file = toPlainFile(source);
-                if (file != null && Files.isRegularFile(file) && !jars.contains(file)) {
-                    jars.add(file);
-                }
-            } catch (Throwable ignored) {
-                // Probe class absent in this distribution.
-            }
-        }
-        return jars;
+        return List.of();
     }
 
     /**
@@ -85,6 +69,11 @@ public final class GameJarLocator {
      * audits, which check targets of ALREADY-remapped mixin classes.
      */
     public static List<Path> locateRuntimeGameJars() {
+        var mods = net.neoforged.fml.loading.LoadingModList.get();
+        var minecraft = mods == null ? null : mods.getModFileById("minecraft");
+        if (minecraft != null && Files.isRegularFile(minecraft.getFile().getFilePath())) {
+            return List.of(minecraft.getFile().getFilePath());
+        }
         List<Path> jars = new ArrayList<>();
         for (String probe : PROBE_CLASSES) {
             try {

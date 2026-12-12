@@ -54,6 +54,14 @@ public class DegradationLogAnalyzer {
                 "配置/游戏阶段 payload 已由 Trinity 垫片捕获但未同步给真实 Fabric 实现，"
                     + "或对应网络阶段垫片尚未覆盖该通道",
                 "若模组自身功能受影响，向 Trinity 报告该通道名以补充对应网络阶段垫片"));
+        rule("mezz/jei/",
+            (where, rest) -> new DiagnosticResult(true, where, "optional-integration",
+                "可选集成缺席：目标模组声明了 JEI 集成，但当前实例未安装 JEI",
+                "属于预期跳过，无需处理；如需 JEI 联动，安装对应版本 JEI 即可"));
+        rule("me.shedaniel.autoconfig.",
+            (where, rest) -> new DiagnosticResult(true, where, "optional-integration",
+                "可选集成缺席：目标模组引用了 Cloth Config / AutoConfig，但当前实例未安装",
+                "属于预期跳过，不影响核心功能；如需图形配置界面，安装 Cloth Config 即可"));
     }
 
     public List<DiagnosticResult> analyze(List<String> degradationLines) {

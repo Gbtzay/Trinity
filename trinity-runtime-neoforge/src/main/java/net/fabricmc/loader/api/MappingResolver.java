@@ -17,7 +17,15 @@ public interface MappingResolver {
 
     String unmapClassName(String targetNamespace, String className);
 
-    String mapFieldName(String fromNamespace, String fieldName, String fieldDescriptor);
+    String mapFieldName(String namespace, String owner, String name, String descriptor);
 
-    String mapMethodName(String fromNamespace, String methodName, String methodDescriptor);
+    String mapMethodName(String namespace, String owner, String name, String descriptor);
+
+    default String mapFieldName(String fromNamespace, String fieldName, String fieldDescriptor) {
+        return mapFieldName(fromNamespace, "", fieldName, fieldDescriptor);
+    }
+
+    default String mapMethodName(String fromNamespace, String methodName, String methodDescriptor) {
+        return mapMethodName(fromNamespace, "", methodName, methodDescriptor);
+    }
 }

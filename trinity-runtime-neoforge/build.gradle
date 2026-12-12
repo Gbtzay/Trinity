@@ -3,6 +3,20 @@ plugins {
     id("net.neoforged.moddev") version "2.0.148"
 }
 
+def earlyLocator = sourceSets.create("earlyLocator") {
+    compileClasspath = sourceSets.main.compileClasspath
+}
+def serverRunDir = file(providers.gradleProperty("trinityServerRunDir").getOrElse("run-server"))
+def clientRunDir = file(providers.gradleProperty("trinityClientRunDir").getOrElse("run-client"))
+def realModFiles = ["appleskin.jar", "fabric-api.jar", "clumps.jar", "ferrite-core.jar", "jade.jar", "mouse-tweaks.jar", "chunky.jar"]
+def selectedMods = { String property ->
+    def selected = providers.gradleProperty(property).map { value -> value.tokenize(",")*.trim() }.getOrElse(realModFiles)
+    if (!realModFiles.containsAll(selected)) {
+        throw new GradleException("Unknown test mod in ${property}: ${selected - realModFiles}")
+    }
+    selected
+}
+
 neoForge {
     version = "21.1.264"
 
@@ -13,7 +27,7 @@ neoForge {
     runs {
         create("server") {
             type = "server"
-            gameDirectory = file("run-server")
+            gameDirectory = serverRunDir
             programArguments.add("--nogui")
             if (project.hasProperty("trinityGametest")) {
                 // Functional acceptance run: vanilla GameTest server. NeoForge
@@ -27,19 +41,28 @@ neoForge {
                 programArguments.add("--universe")
                 programArguments.add("gametest")
             }
+            if (project.hasProperty("trinityStrictRealMods")) {
+                systemProperty("trinity.strictRealMods", "true")
+            }
             jvmArgument("-Dtrinity.intermediaryGameJars=${rootProject.projectDir}/trinity-remapper/build/mapping-cache/game-intermediary/client-intermediary.jar;${rootProject.projectDir}/trinity-remapper/build/mapping-cache/game-intermediary/server-intermediary.jar")
-            jvmArgument("-Xlog:class+load=info:file=/tmp/trinity-classload.log")
+            jvmArgument("-Xlog:class+load=info:file=trinity-classload.log")
             jvmArgument("-Dmixin.debug.verbose=true")
             jvmArgument("-Dmixin.debug.export=true")
+            if (project.hasProperty("trinityEarlyMixin")) {
+                systemProperty("trinity.earlyMixin", "true")
+            }
         }
         create("client") {
             type = "client"
-            gameDirectory = file("run-client")
+            gameDirectory = clientRunDir
             jvmArgument("-Dtrinity.intermediaryGameJars=${rootProject.projectDir}/trinity-remapper/build/mapping-cache/game-intermediary/client-intermediary.jar")
             programArguments.add("--username")
             programArguments.add("TrinityDev")
             // Automated smoke: stop the client gracefully after load complete.
             jvmArgument("-Dtrinity.clientSmoke=true")
+            if (project.hasProperty("trinityEarlyMixin")) {
+                systemProperty("trinity.earlyMixin", "true")
+            }
             if (project.hasProperty("trinitySmokeWorld")) {
                 // Opt-in deep client smoke: flat world join + bridge round trip.
                 jvmArgument("-Dtrinity.clientSmokeWorld=true")
@@ -79,26 +102,41 @@ def remapFixture = tasks.register("trinityRemapTestFixture", JavaExec) {
     }
 }
 
-// Trinity libraries must be visible to the game classloader in dev runs
-// (mirrors the installer's version-JSON libraries list for production).
-configurations.matching { it.name.endsWith("AdditionalRuntimeClasspath") }.configureEach {
-    // Trinity libraries must be visible to the game classloader in every run
-    // (server and client); MDG creates one configuration per run.
-    project.dependencies.add(name, project(":trinity-kernel"))
-    project.dependencies.add(name, project(":trinity-bridges:fabric-bridge"))
-    project.dependencies.add(name, project(":trinity-doctor"))
-}
-
 dependencies {
     implementation(project(":trinity-common"))
     implementation(project(":trinity-discovery"))
     implementation(project(":trinity-remapper"))
     implementation(project(":trinity-kernel"))
     implementation(project(":trinity-bridges:fabric-bridge"))
+    implementation(project(":trinity-bridges:forge-shim"))
     implementation(project(":trinity-doctor"))
 
     // Mixin API is provided at runtime by ModLauncher (sponge-mixin).
     compileOnly("org.spongepowered:mixin:0.8.7")
+    testImplementation("org.ow2.asm:asm:9.7.1")
+    testRuntimeOnly("org.slf4j:slf4j-api:2.0.9")
+}
+
+def trinityEarlyLocatorJar = tasks.register("trinityEarlyLocatorJar", Jar) {
+    group = "trinity"
+    description = "Builds the isolated early Mixin service provider artifact."
+    archiveBaseName.set("trinity-early-locator")
+    archiveClassifier.set("all")
+    manifest {
+        attributes["FMLModType"] = "GAMELIBRARY"
+        attributes["Implementation-Version"] = project.version
+    }
+    from(earlyLocator.output)
+}
+
+// Trinity libraries and the locator service artifact must be visible to dev runs.
+configurations.matching { it.name.endsWith("AdditionalRuntimeClasspath") }.configureEach {
+    // MDG creates one configuration per run, so attach to each one.
+    project.dependencies.add(name, project(":trinity-kernel"))
+    project.dependencies.add(name, project(":trinity-bridges:fabric-bridge"))
+    project.dependencies.add(name, project(":trinity-bridges:forge-shim"))
+    project.dependencies.add(name, project(":trinity-doctor"))
+    project.dependencies.add(name, project.files(trinityEarlyLocatorJar.flatMap { it.archiveFile }))
 }
 
 // Server smoke-test scaffolding: EULA, offline mode, and test mod jars.
@@ -108,7 +146,7 @@ tasks.register("trinityPrepareServerRun") {
     description = "Prepares run-server with EULA, server.properties and test mods."
     dependsOn("trinityCopyTestMods", "trinityRemapTestFixture", "downloadRealMods")
     doLast {
-        def runDir = file("run-server")
+        def runDir = serverRunDir
         runDir.mkdirs()
 
         file("${runDir}/eula.txt").text = "eula=true\n"
@@ -124,14 +162,16 @@ tasks.register("trinityPrepareServerRun") {
         // the remapped shadow jar (NeoForge mod form, mixin registered through
         // its mods.toml) coexist: Trinity discovers and initializes the mod
         // from the raw jar, while FML merges the shadow jar's mixin.
-        delete(file("${runDir}/mods/trinity-testmod-fabric-1.0.0-SNAPSHOT.jar"))
+        delete(file("${runDir}/mods/trinity-testmod-fabric-${project.version}.jar"))
+        def serverMods = selectedMods("trinityServerMods")
+        (realModFiles - serverMods).each { delete(new File(runDir, "mods/${it}")) }
         copy {
             from(layout.buildDirectory.dir("test-mods"))
             from(layout.buildDirectory.dir("fixture-remapped")) {
                 include("trinity-testmod-fabric-remapped.jar")
             }
             from(layout.buildDirectory.dir("real-mods")) {
-                include("appleskin.jar", "fabric-api.jar", "clumps.jar", "ferrite-core.jar", "jade.jar")
+                include { serverMods.contains(it.name) }
             }
             into(file("${runDir}/mods"))
         }
@@ -153,7 +193,7 @@ tasks.register("trinityVerifyServerLog") {
     description = "Asserts the last server run shows the full Trinity acceptance trail."
     mustRunAfter(tasks.matching { it.name == "runServer" })
     doLast {
-        def logFile = file("run-server/logs/latest.log")
+        def logFile = new File(serverRunDir, "logs/latest.log")
         if (!logFile.exists()) {
             throw new GradleException("Server log not found: ${logFile}")
         }
@@ -178,6 +218,18 @@ tasks.register("trinityVerifyServerLog") {
             "Done (",
             "[Trinity] P5_GAME_READY"
         ]
+        if (project.hasProperty("trinityEarlyMixin")) {
+            required.removeAll([
+                "[TrinityMixin] Registered mixin config 'clumps.mixins.json' from mod clumps",
+                "[TrinityMixin] Registered mixin config 'ferritecore.accessors.mixin.json' from mod ferritecore",
+                "[TrinityMixin] Registered mixin config 'jade.mixins.json' from mod jade"
+            ])
+            required.addAll([
+                "[TrinityEarly] locator enabled; runtime artifact",
+                "[TrinityEarly] queued ",
+                "[TrinityMixin] early-queued configuration(s) skipped:"
+            ])
+        }
         def missing = required.findAll { !log.contains(it) }
         if (!missing.isEmpty()) {
             throw new GradleException("Server smoke test FAILED, missing markers: ${missing}")
@@ -191,7 +243,7 @@ tasks.register("trinityVerifyGametest") {
     description = "Asserts the gametest server ran the functional acceptance tests."
     mustRunAfter(tasks.matching { it.name == "runServer" })
     doLast {
-        def logFile = file("run-server/logs/latest.log")
+        def logFile = new File(serverRunDir, "logs/latest.log")
         if (!logFile.exists()) {
             throw new GradleException("Server log not found: ${logFile}")
         }
@@ -205,12 +257,37 @@ tasks.register("trinityVerifyGametest") {
         if (passed < 2) {
             throw new GradleException("GameTest run FAILED - only ${passed} test(s) passed")
         }
+        if (project.hasProperty("trinityStrictRealMods")) {
+            def requiredMarkers = [
+                "TRINITY_STRICT_REAL_MOD_PASS appleskin",
+                "TRINITY_STRICT_REAL_MOD_PASS clumps",
+                "TRINITY_STRICT_REAL_MOD_PASS ferritecore",
+                "TRINITY_STRICT_REAL_MOD_PASS jade",
+                "TRINITY_STRICT_REAL_MOD_PASS mousetweaks",
+                "TRINITY_STRICT_REAL_MOD_PASS chunky"
+            ]
+            if (project.hasProperty("trinityEarlyMixin")) {
+                requiredMarkers.addAll([
+                    "[TrinityEarly] Queued 'clumps.mixins.json' from mod clumps",
+                    "[TrinityMixin] Skipped early-queued 'clumps.mixins.json' from mod clumps",
+                    "[TrinityEarly] Queued 'ferritecore.fastmap.mixin.json' from mod ferritecore",
+                    "[TrinityMixin] Skipped early-queued 'ferritecore.fastmap.mixin.json' from mod ferritecore",
+                    "[TrinityEarly] Queued 'jade.mixins.json' from mod jade",
+                    "[TrinityMixin] Skipped early-queued 'jade.mixins.json' from mod jade"
+                ])
+            }
+            def missing = requiredMarkers.findAll { !log.contains(it) }
+            if (!missing.isEmpty()) {
+                throw new GradleException("Strict GameTest FAILED - missing markers: ${missing}")
+            }
+        }
         println "TRINITY GAMETEST PASSED: ${passed} functional acceptance tests green."
     }
 }
 
 tasks.matching { it.name == "runServer" }.configureEach {
-    dependsOn("trinityPrepareServerRun", ":trinity-remapper:buildIntermediaryGameJars")
+    dependsOn("trinityPrepareServerRun", ":trinity-remapper:buildIntermediaryGameJars",
+        "trinityVerifyRuntimeArtifactSplit")
     finalizedBy(project.hasProperty("trinityGametest") ? "trinityVerifyGametest" : "trinityVerifyServerLog")
 }
 
@@ -219,6 +296,7 @@ tasks.matching { it.name == "runServer" }.configureEach {
 tasks.register("trinityFatRuntimeMod", Jar) {
     group = "trinity"
     description = "Merges the runtime mod with all Trinity libraries for production installs."
+    dependsOn(configurations.runtimeClasspath)
     archiveBaseName.set("trinity-runtime")
     archiveClassifier.set("all")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -227,13 +305,6 @@ tasks.register("trinityFatRuntimeMod", Jar) {
         attributes["Implementation-Version"] = project.version
     }
     from(sourceSets.main.output)
-    // SPI locator registration ships ONLY in the distribution jar: in dev the
-    // classes-dir artifact with a service file gets hoisted to the SERVICE
-    // layer where minecraft classes are invisible (mod construction dies with
-    // NoClassDefFoundError Item$Properties).
-    into("META-INF/services") {
-        from(layout.projectDirectory.file("spi-services/net.neoforged.neoforgespi.locating.IDependencyLocator"))
-    }
     // Intermediary->Mojmap mapping tables: the runtime remaps Fabric mods on
     // first launch, and a production install has no other source for them.
     from(project(":trinity-remapper").sourceSets.main.output) {
@@ -260,6 +331,10 @@ tasks.register("trinityFatRuntimeMod", Jar) {
         // needs at runtime must ship here: tiny-remapper + mapping-io and the
         // Fabric API contract classes.
         include("org/trinityloader/**", "net/fabricmc/api/**",
+            "net/minecraftforge/common/**", "net/minecraftforge/eventbus/**",
+            "net/minecraftforge/event/**",
+            "net/minecraftforge/fml/**", "net/minecraftforge/registries/**",
+            "net/minecraftforge/client/**",
             "net/fabricmc/tinyremapper/**", "net/fabricmc/mappingio/**",
             // GameTest structure templates (data/<ns>/structure/...) ship
             // with the runtime mod for functional acceptance runs.
@@ -279,27 +354,116 @@ tasks.register("trinityFatRuntimeMod", Jar) {
     }
 }
 
+// Experimental Option B artifact: strips Trinity's overlapping
+// net.fabricmc.fabric.api.* shims so Forgified Fabric API can provide them.
+tasks.register("trinityFatRuntimeModFfapi", Jar) {
+    group = "trinity"
+    description = "Experimental Option B runtime mod without overlapping Fabric API shims (for Forgified Fabric API)."
+    dependsOn(configurations.runtimeClasspath)
+    archiveBaseName.set("trinity-runtime")
+    archiveClassifier.set("all-ffapi")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes["FMLModType"] = "GAMELIBRARY"
+        attributes["Implementation-Version"] = project.version
+    }
+    from(sourceSets.main.output) {
+        exclude("net/fabricmc/fabric/api/**")
+        exclude("net/fabricmc/loader/api/**")
+        exclude("net/fabricmc/api/**")
+    }
+    from(project(":trinity-remapper").sourceSets.main.output) {
+        include("mappings/**")
+        exclude("mappings/intermediary-extracted.tiny")
+    }
+    from({ configurations.runtimeClasspath.filter { it.name.endsWith(".jar") }.collect { zipTree(it) } }) {
+        include("org/trinityloader/**",
+            "net/minecraftforge/common/**", "net/minecraftforge/eventbus/**",
+            "net/minecraftforge/event/**",
+            "net/minecraftforge/fml/**", "net/minecraftforge/registries/**",
+            "net/minecraftforge/client/**",
+            "net/fabricmc/tinyremapper/**", "net/fabricmc/mappingio/**",
+            "data/**")
+        exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+        exclude("module-info.class")
+        exclude("META-INF/services/org.spongepowered.asm.service.IMixinService")
+        exclude("fabric.mod.json")
+    }
+}
+
+tasks.register("trinityVerifyRuntimeArtifactSplit") {
+    group = "verification"
+    description = "Checks that the early locator service and NeoForge mod ship in separate jars."
+    def runtimeArtifact = tasks.named("trinityFatRuntimeMod", Jar)
+    dependsOn(runtimeArtifact, trinityEarlyLocatorJar)
+    inputs.files(runtimeArtifact.flatMap { it.archiveFile }, trinityEarlyLocatorJar.flatMap { it.archiveFile })
+    inputs.files(sourceSets.main.output)
+    doLast {
+        def entries = { File jarFile ->
+            def zip = new java.util.zip.ZipFile(jarFile)
+            try {
+                def names = new HashSet<String>()
+                zip.entries().each { names.add(it.name) }
+                names
+            } finally {
+                zip.close()
+            }
+        }
+        def service = "META-INF/services/net.neoforged.neoforgespi.locating.IDependencyLocator"
+        def locatorClass = "org/trinityloader/runtime/neoforge/locator/TrinityEarlyLocator.class"
+        def modClass = "org/trinityloader/runtime/neoforge/TrinityMod.class"
+        def modsToml = "META-INF/neoforge.mods.toml"
+        def runtimeEntries = entries(runtimeArtifact.get().archiveFile.get().asFile)
+        def locatorEntries = entries(trinityEarlyLocatorJar.get().archiveFile.get().asFile)
+
+        def devLocatorFiles = sourceSets.main.output.asFileTree.matching {
+            include("org/trinityloader/runtime/neoforge/locator/**/*.class", service)
+        }
+        if (!devLocatorFiles.isEmpty()) {
+            throw new GradleException("Dev mod output contains early locator entries: ${devLocatorFiles.files}")
+        }
+
+        if (runtimeEntries.contains(service) || runtimeEntries.contains(locatorClass)) {
+            throw new GradleException("Runtime mod jar still contains the early locator service/provider")
+        }
+        if (!runtimeEntries.contains(modsToml) || !runtimeEntries.contains(modClass)) {
+            throw new GradleException("Runtime mod jar is missing its NeoForge mod metadata or entrypoint")
+        }
+        if (!locatorEntries.contains(service) || !locatorEntries.contains(locatorClass)) {
+            throw new GradleException("Early locator jar is missing its SPI descriptor or provider")
+        }
+        if (locatorEntries.contains(modsToml) || locatorEntries.contains(modClass)) {
+            throw new GradleException("Early locator jar must not contain the NeoForge mod entrypoint")
+        }
+        println "TRINITY ARTIFACT SPLIT PASSED: locator service and mod entrypoint are isolated."
+    }
+}
+
+tasks.build {
+    dependsOn("trinityEarlyLocatorJar", "trinityFatRuntimeMod", "trinityVerifyRuntimeArtifactSplit")
+}
+
 tasks.register("trinityPrepareClientRun") {
     outputs.upToDateWhen { false }
     group = "trinity"
     description = "Prepares run-client with the same mods as the server run."
     dependsOn("trinityCopyTestMods", "trinityRemapTestFixture", "downloadRealMods")
     doLast {
-        def runDir = file("run-client")
+        def runDir = clientRunDir
         runDir.mkdirs()
-        delete(file("${runDir}/mods/trinity-testmod-fabric-1.0.0-SNAPSHOT.jar"))
+        delete(file("${runDir}/mods/trinity-testmod-fabric-${project.version}.jar"))
         // Experiment switch: -PtrinityClientMods="a.jar,b.jar" selects the
         // real mods to stage (default: all); -PtrinityNoTestMods drops the
         // Trinity test mods so the runtime runs against NeoForge alone.
-        def clientRealMods = providers.gradleProperty("trinityClientMods")
-            .orElse("appleskin.jar,fabric-api.jar,clumps.jar,ferrite-core.jar,jade.jar").get()
+        def clientRealMods = selectedMods("trinityClientMods")
+        (realModFiles - clientRealMods).each { delete(new File(runDir, "mods/${it}")) }
         copy {
             from(layout.buildDirectory.dir("test-mods"))
             from(layout.buildDirectory.dir("fixture-remapped")) {
                 include("trinity-testmod-fabric-remapped.jar")
             }
             from(layout.buildDirectory.dir("real-mods")) {
-                include(clientRealMods.split(",")*.trim())
+                include { clientRealMods.contains(it.name) }
             }
             into(file("${runDir}/mods"))
         }
@@ -314,7 +478,7 @@ tasks.register("trinityVerifyClientLog") {
     description = "Asserts the client run shows Trinity's client-side acceptance trail."
     mustRunAfter(tasks.matching { it.name == "runClient" })
     doLast {
-        def logFile = file("run-client/logs/latest.log")
+        def logFile = new File(clientRunDir, "logs/latest.log")
         if (!logFile.exists()) {
             throw new GradleException("Client log not found: ${logFile}")
         }
@@ -353,47 +517,4 @@ tasks.matching { it.name == "runClient" }.configureEach {
 // M4: real third-party Fabric mods (downloaded, remapped live by Trinity)
 // ---------------------------------------------------------------------------
 
-def realModsDir = layout.buildDirectory.dir("real-mods")
-
-def modrinthVersions = { String projectId ->
-    def url = new java.net.URI("https://api.modrinth.com/v2/project/${projectId}/version?game_versions=[%221.21.1%22]&loaders=[%22fabric%22]").toURL()
-    def json = new groovy.json.JsonSlurper().parse(url)
-    return json
-}
-
-["appleskin", "fabric-api", "clumps", "ferrite-core", "jade"].each { id ->
-    tasks.register("downloadRealMod_${id}") {
-        group = "trinity"
-        description = "Downloads the real Fabric mod '${id}' for M4 acceptance."
-        def outFile = realModsDir.map { it.file("${id}.jar") }
-        outputs.file(outFile)
-        doLast {
-            outFile.get().asFile.parentFile.mkdirs()
-            if (outFile.get().asFile.exists() && !project.hasProperty("trinityRefreshMods")) {
-                println("[RealMods] ${id}: cached copy present, skipping download")
-                return
-            }
-            def versions = modrinthVersions(id)
-            def primary = versions[0].files.find { it.primary } ?: versions[0].files[0]
-            println("[RealMods] ${id}: ${versions[0].name}")
-            def connection = new java.net.URI(primary.url).toURL().openConnection() as HttpURLConnection
-            connection.connectTimeout = 30_000
-            connection.readTimeout = 300_000
-            if (connection.responseCode !in 200..299) {
-                throw GradleException("Downloading ${primary.url} failed: HTTP ${connection.responseCode}")
-            }
-            def input = connection.inputStream
-            try {
-                java.nio.file.Files.copy(input, outFile.get().asFile.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            } finally {
-                input.close()
-            }
-        }
-    }
-}
-
-tasks.register("downloadRealMods") {
-    group = "trinity"
-    dependsOn(tasks.matching { it.name.startsWith("downloadRealMod_") })
-}
+apply from: "gradle/real-mods.gradle"

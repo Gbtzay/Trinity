@@ -136,6 +136,7 @@ public final class AccessWidener {
             case "mutable" -> AccessWidenerEntry.Operation.MUTABLE;
             case "transitive-accessible" -> AccessWidenerEntry.Operation.TRANSITIVE_ACCESSIBLE;
             case "transitive-extendable" -> AccessWidenerEntry.Operation.TRANSITIVE_EXTENDABLE;
+            case "transitive-mutable" -> AccessWidenerEntry.Operation.TRANSITIVE_MUTABLE;
             default -> throw new IllegalArgumentException(
                 "Unknown access operation at line " + lineNumber + ": " + tokens[0]);
         };

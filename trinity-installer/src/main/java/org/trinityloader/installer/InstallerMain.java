@@ -36,9 +36,12 @@ public class InstallerMain {
 
     private static void runCli(List<String> mutableArgs) throws Exception {
         List<String> args = new ArrayList<>(mutableArgs);
-        // Flags: --production <neoforgeProfileId> --runtime-mod <jar>
+        // Flags: --production <neoforgeProfileId> --runtime-mod <jar> --early-locator <jar>
         String baseProfile = flagValue(args, "--production");
         String runtimeMod = flagValue(args, "--runtime-mod");
+        String earlyLocator = flagValue(args, "--early-locator");
+        String runtimeSha256 = flagValue(args, "--runtime-sha256");
+        String earlyLocatorSha256 = flagValue(args, "--early-locator-sha256");
         args = args.stream()
             .filter(a -> !a.startsWith("--"))
             .toList();
@@ -62,13 +65,22 @@ public class InstallerMain {
             Path runtimeModJar = runtimeMod != null
                 ? Path.of(runtimeMod)
                 : null;
-            if (runtimeModJar == null) {
+            Path earlyLocatorJar = earlyLocator != null
+                ? Path.of(earlyLocator)
+                : null;
+            if (runtimeModJar == null || earlyLocatorJar == null) {
                 throw new IllegalArgumentException(
-                    "--production also requires --runtime-mod <trinity-runtime-all.jar>");
+                    "--production also requires --runtime-mod <jar> and --early-locator <jar>");
             }
             result = service.installProduction(dotMinecraft, trinityVersion, mcVersion,
-                new InstallerService.NeoForgeInstall(baseProfile, baseProfile), runtimeModJar);
+                new InstallerService.NeoForgeInstall(baseProfile, baseProfile),
+                runtimeModJar, earlyLocatorJar, runtimeSha256, earlyLocatorSha256);
             System.out.println("[Trinity] Base profile: " + baseProfile);
+            System.out.println("[Trinity] Runtime mod SHA-256: " + result.runtimeModSha256());
+            System.out.println("[Trinity] Early locator SHA-256: " + result.earlyLocatorSha256());
+            if (result.rollbackHint() != null) {
+                System.out.println("[Trinity] Upgrade backup created: " + result.rollbackHint());
+            }
         } else {
             result = service.install(dotMinecraft, trinityVersion, mcVersion);
         }

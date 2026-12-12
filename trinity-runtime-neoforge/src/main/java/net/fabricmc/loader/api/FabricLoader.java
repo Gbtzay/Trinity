@@ -11,8 +11,8 @@ import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
 
 /**
  * Trinity shim of Fabric API's {@code FabricLoader}. The static instance is
- * installed by the runtime after Trinity's dependency resolution completes;
- * before that, {@link #getInstance()} throws just like the real loader.
+ * installed after Trinity resolves dependencies. During early mixin application
+ * plugins can already query the game directory and distribution in their layer.
  *
  * <p>Surface matches the real 0.16.x interface so remapped mods resolve every
  * method they reference; entrypoint lookup is served from Trinity's registry
@@ -20,7 +20,11 @@ import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
  */
 public interface FabricLoader {
     static FabricLoader getInstance() {
-        return InstanceHolder.INSTANCE;
+        FabricLoader installed = InstanceHolder.INSTANCE;
+        if (installed == null && Boolean.getBoolean("trinity.earlyMixin")) {
+            return InstanceHolder.Early.INSTANCE;
+        }
+        return installed;
     }
 
     /** Installs the loader instance. Runtime-internal; call once. */
@@ -63,4 +67,10 @@ public interface FabricLoader {
 
 final class InstanceHolder {
     static volatile FabricLoader INSTANCE;
+
+    static final class Early {
+        static final FabricLoader INSTANCE = new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl(
+            net.neoforged.fml.loading.FMLLoader.getDist().isClient() ? EnvType.CLIENT : EnvType.SERVER,
+            net.neoforged.fml.loading.FMLPaths.GAMEDIR.get());
+    }
 }

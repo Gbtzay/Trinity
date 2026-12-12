@@ -110,6 +110,11 @@ class ShimBytecodeFidelityTest {
             "(" + PAYLOAD_TYPE + "Lnet/fabricmc/fabric/api/client/networking/v1/ClientPlayNetworking$PlayPayloadHandler;)Z"))
             .isNotNull();
         assertThat(findMethod(parsed, "send", "(" + CUSTOM_PAYLOAD + ")V")).isNotNull();
+
+        ClassFileParser handler = ClassFileParser.parse(
+            net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.PlayPayloadHandler.class);
+        assertThat(findMethod(handler, "receive", "(" + CUSTOM_PAYLOAD
+            + "Lnet/fabricmc/fabric/api/client/networking/v1/ClientPlayNetworking$Context;)V").isAbstract()).isTrue();
     }
 
     @Test

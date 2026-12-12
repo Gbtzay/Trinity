@@ -140,4 +140,80 @@ public class TomlMetadataScannerTest {
         assertThat(meta.get().version()).isEqualTo("1.5.0");
         assertThat(meta.get().type()).isEqualTo(ModType.FORGE);
     }
+
+    @Test
+    void testBoundedMavenVersionRangesNormalized() {
+        String toml = """
+            [[mods]]
+            modId="chunky"
+            version="1.4.23"
+
+            [[dependencies.chunky]]
+            modId="forge"
+            mandatory=true
+            versionRange="[51,)"
+
+            [[dependencies.chunky]]
+            modId="minecraft"
+            mandatory=true
+            versionRange="[1.21,1.22)"
+
+            [[dependencies.chunky]]
+            modId="upper_only"
+            mandatory=true
+            versionRange="(,2.0]"
+
+            [[dependencies.chunky]]
+            modId="open_closed"
+            mandatory=true
+            versionRange="(1.0,2.0]"
+            """;
+
+        TomlMetadataScanner scanner = new TomlMetadataScanner();
+        List<ModMetadata> mods = scanner.parse(toml, ModType.FORGE, Path.of("chunky.jar"));
+
+        assertThat(mods).hasSize(1);
+        ModMetadata meta = mods.get(0);
+        assertThat(meta.dependencies())
+            .containsEntry("forge", ">=51")
+            .containsEntry("minecraft", ">=1.21 <1.22")
+            .containsEntry("upper_only", "<=2.0")
+            .containsEntry("open_closed", ">1.0 <=2.0");
+    }
+
+    @Test
+    void testFallbackParserMatchesPrimaryBehavior() {
+        String toml = """
+            modLoader="javafml"
+            [[mixins]]
+            config="sample.mixins.json"
+            [[mods]]
+            modId="chunky"
+            version="1.4.23"
+            displayName="Chunky"
+            description='''
+            Multi-line description
+            '''
+            [[dependencies.chunky]]
+            modId="minecraft"
+            mandatory=true
+            versionRange="[1.21,1.22)"
+            [[dependencies.chunky]]
+            modId="jei"
+            mandatory=false
+            versionRange="[19,)"
+            """;
+
+        TomlMetadataScanner scanner = new TomlMetadataScanner();
+        List<ModMetadata> mods = scanner.parseFallback(toml, ModType.FORGE, Path.of("chunky.jar"));
+
+        assertThat(mods).hasSize(1);
+        ModMetadata meta = mods.get(0);
+        assertThat(meta.id()).isEqualTo("chunky");
+        assertThat(meta.name()).isEqualTo("Chunky");
+        assertThat(meta.version()).isEqualTo("1.4.23");
+        assertThat(meta.mixinConfigs()).containsExactly("sample.mixins.json");
+        assertThat(meta.dependencies()).containsOnlyKeys("minecraft");
+        assertThat(meta.dependencies()).containsEntry("minecraft", ">=1.21 <1.22");
+    }
 }

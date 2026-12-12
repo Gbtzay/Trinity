@@ -1,0 +1,101 @@
+import groovy.json.JsonSlurper
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING
+
+@UntrackedTask(because = "Even a JAR with an unchanged size and timestamp must match the pinned SHA-512.")
+abstract class DownloadRealMod extends DefaultTask {
+    @Input abstract Property<String> getFixtureVersion()
+    @Input abstract Property<String> getDownloadUrl()
+    @Input abstract Property<String> getExpectedSha512()
+    @Input abstract Property<Boolean> getOffline()
+    @Input abstract Property<Boolean> getRefresh()
+    @OutputFile abstract RegularFileProperty getOutputJar()
+
+    @TaskAction
+    void download() {
+        File jar = outputJar.get().asFile
+        String expected = expectedSha512.get()
+        String cached = jar.isFile() ? sha512(jar) : null
+        if (cached == expected && (offline.get() || !refresh.get())) {
+            logger.info("[RealMods] Verified cached ${jar.name} ${fixtureVersion.get()}")
+            return
+        }
+        if (offline.get()) {
+            String state = cached == null ? "is missing" : "has SHA-512 ${cached}"
+            throw new GradleException("${jar} ${state} in offline mode. Expected SHA-512 ${expected} " +
+                "for version ${fixtureVersion.get()}. Run ${path} online to fetch it.")
+        }
+
+        URI uri = URI.create(downloadUrl.get())
+        logger.lifecycle("[RealMods] Fetching ${jar.name} ${fixtureVersion.get()} from ${uri}")
+        Path target = jar.toPath()
+        Files.createDirectories(target.parent)
+        Path staged = Files.createTempFile(target.parent, "${jar.name}-", ".part")
+        try {
+            fetch(uri, staged)
+            String received = sha512(staged.toFile())
+            if (received != expected) {
+                throw new GradleException("SHA-512 mismatch for ${uri}. Expected ${expected}, received ${received}.")
+            }
+            try {
+                Files.move(staged, target, ATOMIC_MOVE, REPLACE_EXISTING)
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(staged, target, REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(staged)
+        }
+    }
+
+    private static String sha512(File file) {
+        MessageDigest digest = MessageDigest.getInstance("SHA-512")
+        file.eachByte(64 * 1024) { byte[] buffer, int count -> digest.update(buffer, 0, count) }
+        return HexFormat.of().formatHex(digest.digest())
+    }
+
+    private static void fetch(URI uri, Path staged) {
+        HttpURLConnection connection = uri.toURL().openConnection() as HttpURLConnection
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 300_000
+        connection.useCaches = false
+        try {
+            int status = connection.responseCode
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new GradleException("GET ${uri} returned HTTP ${status}.")
+            }
+            connection.inputStream.withCloseable { input -> Files.copy(input, staged, REPLACE_EXISTING) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+// Each fabric.mod.json version is paired with the URL and digest from Modrinth's
+// /v2/version_file/<sha512>?algorithm=sha512 lookup of the original JAR.
+def manifest = layout.projectDirectory.file("gradle/real-mods.json")
+def pins = new JsonSlurper().parseText(providers.fileContents(manifest).asText.get())
+def offlineMode = gradle.startParameter.offline
+def refreshRequested = providers.gradleProperty("trinityRefreshMods").isPresent()
+def downloads = pins.collect { id, pin ->
+    tasks.register("downloadRealMod_${id}", DownloadRealMod) {
+        group = "trinity"
+        description = "Prepares the pinned ${id} ${pin.version} Fabric test fixture."
+        fixtureVersion.set(pin.version)
+        downloadUrl.set(pin.url)
+        expectedSha512.set(pin.sha512)
+        offline.set(offlineMode)
+        refresh.set(refreshRequested)
+        outputJar.set(layout.buildDirectory.file("real-mods/${id}.jar"))
+    }
+}
+
+tasks.register("downloadRealMods") {
+    group = "trinity"
+    description = "Prepares the pinned third-party Fabric test fixtures."
+    dependsOn(downloads)
+}

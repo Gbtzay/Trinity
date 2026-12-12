@@ -24,6 +24,7 @@ import org.trinityloader.core.BootstrapResult;
 import org.trinityloader.core.TrinityBootstrap;
 import org.trinityloader.core.TrinityPhase;
 import org.trinityloader.runtime.neoforge.bridge.FabricMixinRegistrar;
+import org.trinityloader.runtime.neoforge.bridge.MultiplayerSmokeProbe;
 import org.trinityloader.runtime.neoforge.bridge.NeoForgeEventBridge;
 import org.trinityloader.runtime.neoforge.bridge.TrinityNetworkingRuntime;
 
@@ -48,16 +49,24 @@ public final class TrinityMod {
     private final EnvType envType;
     private final TrinityBootstrap bootstrap;
     private volatile boolean fabricCommonInitialized = false;
+    private volatile boolean fabricEnvInitialized = false;
     private final FabricNetworkingBridge networkingBridge;
+    private final boolean ffapiPresent;
     private BootstrapResult bootstrapResult;
 
     public TrinityMod(IEventBus modEventBus, ModContainer modContainer) {
         this.envType = FMLEnvironment.dist.isClient() ? EnvType.CLIENT : EnvType.SERVER;
+        var modList = net.neoforged.fml.ModList.get();
+        this.ffapiPresent = modList != null
+            && (modList.isLoaded("fabric_api") || modList.isLoaded("forgified_fabric_api"));
 
         LOGGER.info("==================================================");
         LOGGER.info("  Trinity Unified Mod Loader (NeoForge runtime)   ");
         LOGGER.info("  Environment: {}", envType);
         LOGGER.info("==================================================");
+        if (ffapiPresent) {
+            LOGGER.info("[Trinity] Forgified Fabric API detected (Option B mode); deferring Fabric API shims to FFAPI");
+        }
 
         modEventBus.addListener(this::onRegisterEvent);
         // Functional acceptance: NeoForge GameTest registration.
@@ -68,31 +77,56 @@ public final class TrinityMod {
         modEventBus.addListener(this::onCommonSetup);
         modEventBus.addListener(this::onClientSetup);
         modEventBus.addListener(this::onDedicatedServerSetup);
+        modEventBus.addListener(
+            (net.neoforged.neoforge.event.AddPackFindersEvent event) ->
+                org.trinityloader.runtime.neoforge.bridge.FabricResourcePackBridge
+                    .onAddPackFinders(event, bootstrapResult));
+        if (ffapiPresent && FMLEnvironment.dist.isClient()) {
+            modEventBus.addListener(
+                net.neoforged.bus.api.EventPriority.HIGH,
+                (net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent event) -> {
+                    if (!fabricEnvInitialized) {
+                        fabricEnvInitialized = true;
+                        LOGGER.info("[Trinity] P3_ENV_SETUP (client, pre-RegisterKeyMappingsEvent for FFAPI)");
+                        runEnvironmentInit();
+                    }
+                });
+        }
         modEventBus.addListener(this::onLoadComplete);
-        modEventBus.addListener(this::onBuildCreativeTabContents);
+        if (!ffapiPresent) {
+            modEventBus.addListener(this::onBuildCreativeTabContents);
+        }
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
 
         // M3: expose Fabric payload channels on NeoForge's native registrar.
         this.networkingBridge = new FabricNetworkingBridge((channel, direction, payload) -> {
             // Outbound Fabric sends are routed by the runtime networking layer (M3 follow-up).
         });
-        modEventBus.addListener((RegisterPayloadHandlersEvent event) ->
-            TrinityNetworkingRuntime.registerPayloadHandlers(event, networkingBridge));
+        if (!ffapiPresent) {
+            modEventBus.addListener((RegisterPayloadHandlersEvent event) ->
+                TrinityNetworkingRuntime.registerPayloadHandlers(event, networkingBridge));
+        }
 
-        // trinity:smoke C2S round trip: registered through the very shim path
-        // real Fabric mods use, received back through the bridge on the
-        // integrated server during the automated client run.
+        // Both in-world probes use the same Fabric play receiver and bridge.
+        var multiplayerSmoke = envType == EnvType.SERVER && Boolean.getBoolean(MultiplayerSmokeProbe.ENABLE_PROPERTY)
+            ? new MultiplayerSmokeProbe() : null;
         net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.playC2S()
             .register(org.trinityloader.runtime.neoforge.bridge.TrinitySmokePayload.TYPE,
                 org.trinityloader.runtime.neoforge.bridge.TrinitySmokePayload.CODEC);
         net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.registerGlobalReceiver(
             org.trinityloader.runtime.neoforge.bridge.TrinitySmokePayload.TYPE,
-            (payload, context) -> LOGGER.info(
-                "[Trinity] Bridge smoke payload received (magic=0x{}) - C2S round trip OK",
-                Integer.toHexString(payload.magic())));
+            (payload, context) -> {
+                LOGGER.info("[Trinity] Bridge smoke payload received (magic=0x{}) - C2S round trip OK",
+                    Integer.toHexString(payload.magic()));
+                if (multiplayerSmoke != null) {
+                    multiplayerSmoke.onServerPayload(payload, context);
+                }
+            });
 
         // M3: forward NeoForge game events into the Fabric callback shims.
-        NeoForgeEventBridge.registerAll();
+        if (!ffapiPresent) {
+            NeoForgeEventBridge.registerAll();
+        }
 
         // Observability: data maps gate several world-gen hooks.
         NeoForge.EVENT_BUS.addListener(
@@ -168,11 +202,15 @@ public final class TrinityMod {
                     mod.sourceFile() == null ? null : mod.sourceFile().getParent()));
                 entrypointsByMod.put(mod.id(), mod.lifecycleEntrypoints());
             });
-            net.fabricmc.loader.api.FabricLoader.setInstance(
-                new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl(
-                    envType, gameDirForLoader(), entries, mappingIndex,
-                    java.util.Map.copyOf(entrypointsByMod), bootstrapResult.classLoader()));
-            LOGGER.info("[Trinity] FabricLoader shim installed ({} mod containers)", entries.size());
+            if (!ffapiPresent) {
+                net.fabricmc.loader.api.FabricLoader.setInstance(
+                    new org.trinityloader.runtime.neoforge.loader.TrinityLoaderImpl(
+                        envType, gameDirForLoader(), entries, mappingIndex,
+                        java.util.Map.copyOf(entrypointsByMod), bootstrapResult.classLoader()));
+                LOGGER.info("[Trinity] FabricLoader shim installed ({} mod containers)", entries.size());
+            } else {
+                LOGGER.info("[Trinity] Using Forgified Fabric Loader instance (Option B mode)");
+            }
         } catch (Exception e) {
             LOGGER.error("[Trinity] FabricLoader shim installation failed: {}", e.getMessage(), e);
         }
@@ -205,6 +243,9 @@ public final class TrinityMod {
 
     private void onCommonSetup(FMLCommonSetupEvent event) {
         LOGGER.info("[Trinity] FMLCommonSetupEvent reached (Fabric init already done in registry phase)");
+        event.enqueueWork(() ->
+            org.trinityloader.runtime.neoforge.bridge.ForgeModBridge.dispatchForgeMods(
+                bootstrapResult, FMLEnvironment.dist.isClient()));
     }
 
     private void runCommonInit() {
@@ -216,8 +257,11 @@ public final class TrinityMod {
     }
 
     private void onClientSetup(FMLClientSetupEvent event) {
-        LOGGER.info("[Trinity] P3_ENV_SETUP (client)");
-        event.enqueueWork(this::runEnvironmentInit);
+        if (!fabricEnvInitialized) {
+            fabricEnvInitialized = true;
+            LOGGER.info("[Trinity] P3_ENV_SETUP (client)");
+            event.enqueueWork(this::runEnvironmentInit);
+        }
     }
 
     private void onDedicatedServerSetup(FMLDedicatedServerSetupEvent event) {
@@ -246,7 +290,12 @@ public final class TrinityMod {
             + bootstrapResult.mods().size() + " discovered mods, "
             + bootstrapResult.classpathJars().size() + " jars on Trinity classpath)");
         logDegradationSummary();
-        if (FMLEnvironment.dist.isClient() && Boolean.getBoolean("trinity.clientSmoke")) {
+        if (!FMLEnvironment.dist.isClient()) {
+            return;
+        }
+        if (Boolean.getBoolean(MultiplayerSmokeProbe.ENABLE_PROPERTY)) {
+            org.trinityloader.runtime.neoforge.bridge.ClientSmokeHook.awaitQuickPlayMultiplayer();
+        } else if (Boolean.getBoolean("trinity.clientSmoke")) {
             // Loaded only in the client branch so the dedicated server never
             // touches Minecraft client classes. In-world joining is opt-in:
             // the dev environment's integrated-server data maps do not bind
@@ -292,16 +341,25 @@ public final class TrinityMod {
      */
     private void logDegradationSummary() {
         int count = org.trinityloader.core.TrinityDegradations.count();
+        int optionalCount = org.trinityloader.core.TrinityDegradations.optionalCount();
         if (count == 0) {
             LOGGER.info("[Trinity] Fabric shim degradations: 0");
-            return;
+        } else {
+            LOGGER.warn("[Trinity] Fabric shim degradations: {} (isolated; launch continued)", count);
+            for (String detail : org.trinityloader.core.TrinityDegradations.details()) {
+                LOGGER.warn("[Trinity] degraded: {}", detail);
+            }
         }
-        LOGGER.warn("[Trinity] Fabric shim degradations: {} (isolated; launch continued)", count);
-        for (String detail : org.trinityloader.core.TrinityDegradations.details()) {
-            LOGGER.warn("[Trinity] degraded: {}", detail);
+        if (optionalCount > 0) {
+            LOGGER.info("[Trinity] Optional integrations skipped (mod absent): {}", optionalCount);
+            for (String detail : org.trinityloader.core.TrinityDegradations.optionalDetails()) {
+                LOGGER.info("[Trinity] optional-skipped: {}", detail);
+            }
         }
         // Late degradations (SERVER_STARTED listeners) are printed as an
         // incremental tail by the event bridge.
-        org.trinityloader.runtime.neoforge.bridge.NeoForgeEventBridge.syncDegradationCursor();
+        if (!ffapiPresent) {
+            org.trinityloader.runtime.neoforge.bridge.NeoForgeEventBridge.syncDegradationCursor();
+        }
     }
 }

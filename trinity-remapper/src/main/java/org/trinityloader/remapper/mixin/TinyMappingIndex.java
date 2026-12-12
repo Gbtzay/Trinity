@@ -5,26 +5,32 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Lookup index over a tiny v2 mapping file, keyed by Intermediary identifiers.
- * Intermediary names ({@code class_2248}, {@code method_7947}, {@code field_1724})
- * are globally unique, so bare-name lookups are unambiguous.
+ * Lookup index over the intermediary-to-Mojmap tiny v2 mapping file.
  */
 public final class TinyMappingIndex {
-    private static final Pattern CLASS_ID = Pattern.compile(
-        "(?<![A-Za-z0-9_$.])(L?)((?:[a-z][a-z0-9_]*[/.])*class_\\d+)");
-    private static final Pattern METHOD_ID = Pattern.compile("method_\\d+");
-    private static final Pattern FIELD_ID = Pattern.compile("field_\\d+");
+    private static final Pattern OBJECT_TYPE = Pattern.compile("L([\\w$/.]+);");
+    private static final String FIELD_TYPE = "\\[*(?:[BCDFIJSZ]|L[\\w$/.]+;)";
+    private static final String METHOD_TYPE = "\\((?:" + FIELD_TYPE + ")*\\)(?:V|" + FIELD_TYPE + ")";
+    private static final Pattern DESCRIPTOR = Pattern.compile(METHOD_TYPE + "|" + FIELD_TYPE);
+    // Mixin MemberInfo accepts both Lowner;name and owner.name, optional
+    // quantifiers, and either a method descriptor or a colon-prefixed field type.
+    private static final Pattern MEMBER = Pattern.compile(
+        "(?:L([\\w$/.]+);|([\\w$/.]+)\\.)?([\\w$<>]+)([+*]|\\{[\\d,]*\\})?(" + METHOD_TYPE + "|:" + FIELD_TYPE + ")?");
 
     private final Map<String, String> classesByIntermediary = new HashMap<>();
     private final Map<String, String> classesBareById = new HashMap<>();
+    private final Set<String> namedClasses = new HashSet<>();
     private final Map<String, String> methodsByIntermediary = new HashMap<>();
     private final Map<String, String> fieldsByIntermediary = new HashMap<>();
+    private final Map<String, String> qualifiedMembers = new HashMap<>();
 
     private TinyMappingIndex() {}
 
@@ -60,21 +66,20 @@ public final class TinyMappingIndex {
                         currentClassIntermediary = tokens[1];
                         String mapped = unescape(tokens[2]);
                         index.classesByIntermediary.put(tokens[1], mapped);
+                        index.namedClasses.add(mapped);
                         int lastSlash = tokens[1].lastIndexOf('/');
                         if (lastSlash >= 0) {
                             index.classesBareById.put(tokens[1].substring(lastSlash + 1), mapped);
                         }
                     }
                 }
-                case "m" -> {
-                    // Spec row: m <intermediaryDesc> <intermediaryName> <namedName>
-                    if (tokens.length >= 4) {
-                        index.methodsByIntermediary.putIfAbsent(tokens[2], unescape(tokens[3]));
-                    }
-                }
-                case "f" -> {
-                    if (tokens.length >= 4) {
-                        index.fieldsByIntermediary.putIfAbsent(tokens[2], unescape(tokens[3]));
+                case "m", "f" -> {
+                    if (tokens.length >= 4 && currentClassIntermediary != null) {
+                        boolean field = tokens[0].equals("f");
+                        String mapped = unescape(tokens[3]);
+                        (field ? index.fieldsByIntermediary : index.methodsByIntermediary).putIfAbsent(tokens[2], mapped);
+                        String selector = "L" + currentClassIntermediary + ";" + tokens[2] + (field ? ":" : "") + tokens[1];
+                        index.qualifiedMembers.put(selector, mapped);
                     }
                 }
                 default -> {
@@ -108,69 +113,92 @@ public final class TinyMappingIndex {
         return fieldsByIntermediary.get(intermediaryName);
     }
 
-    /**
-     * Replaces every Intermediary class, method and field identifier found in
-     * the given string (annotation values, refmap JSON, descriptors embedded in
-     * strings). Identifiers not present in the index are left untouched.
-     */
+    public String remapQualifiedFieldName(String ownerIntermediary, String fieldName, String descriptor) {
+        String key = "L" + ownerIntermediary.replace('.', '/') + ";" + fieldName + ":" + descriptor;
+        String qualified = qualifiedMembers.get(key);
+        if (qualified != null) {
+            return qualified;
+        }
+        String mapped = remapFieldName(fieldName);
+        return mapped != null ? mapped : fieldName;
+    }
+
+    public String remapQualifiedMethodName(String ownerIntermediary, String methodName, String descriptor) {
+        if ("<init>".equals(methodName) || "<clinit>".equals(methodName)) {
+            return methodName;
+        }
+        String key = "L" + ownerIntermediary.replace('.', '/') + ";" + methodName + descriptor;
+        String qualified = qualifiedMembers.get(key);
+        if (qualified != null) {
+            return qualified;
+        }
+        String mapped = remapMethodName(methodName);
+        return mapped != null ? mapped : methodName;
+    }
+
+    /** Translates one Mixin class reference, member selector, or JVM descriptor. */
     public String remapString(String value) {
         if (value == null || value.isEmpty()) {
             return value;
         }
-        String result = replaceClassReferences(value);
-        result = replaceAll(result, METHOD_ID, methodsByIntermediary);
-        result = replaceAll(result, FIELD_ID, fieldsByIntermediary);
-        return result;
-    }
-
-    /**
-     * Replaces full intermediary class references ({@code net/minecraft/class_1799}
-     * or dotted source form) with the mapped name in the same separator style,
-     * leaving the surrounding text (e.g. the {@code L...;} descriptor frame) intact.
-     */
-    private String replaceClassReferences(String input) {
-        if (classesByIntermediary.isEmpty()) {
-            return input;
+        String mappedClass = mapClassName(value);
+        if (!mappedClass.equals(value)) {
+            return mappedClass;
         }
-        Matcher matcher = CLASS_ID.matcher(input);
-        StringBuilder sb = new StringBuilder(input.length());
-        while (matcher.find()) {
-            String descriptorPrefix = matcher.group(1);
-            String matchedName = matcher.group(2);
-            String replacement = matchedName;
-
-            String normalized = matchedName.replace('.', '/');
-            String mapped = classesByIntermediary.get(normalized);
-            if (mapped == null) {
-                mapped = classesBareById.get(bareId(normalized));
+        if (DESCRIPTOR.matcher(value).matches()) {
+            return remapDescriptor(value);
+        }
+        Matcher member = MEMBER.matcher(value);
+        if (!member.matches()) {
+            return value;
+        }
+        String owner = member.group(1) != null ? member.group(1) : member.group(2);
+        String name = member.group(3);
+        String quantifier = Objects.toString(member.group(4), "");
+        String descriptor = Objects.toString(member.group(5), "");
+        String mappedName = null;
+        String prefix = "";
+        if (owner != null) {
+            mappedName = qualifiedMembers.get("L" + owner.replace('.', '/') + ";" + name + descriptor);
+            String mappedOwner = mapClassName(owner);
+            prefix = member.group(1) != null ? "L" + mappedOwner + ";" : mappedOwner + ".";
+        }
+        if (mappedName == null && (owner == null || isGameClass(owner.replace('.', '/')))) {
+            mappedName = descriptor.startsWith(":") ? remapFieldName(name) : remapMethodName(name);
+            if (mappedName == null && descriptor.isEmpty()) {
+                mappedName = remapFieldName(name);
             }
-            if (mapped != null) {
-                String styleMapped = matchedName.indexOf('.') >= 0 ? mapped.replace('/', '.') : mapped;
-                replacement = descriptorPrefix + styleMapped;
-            }
-            matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
         }
-        matcher.appendTail(sb);
-        return sb.toString();
+        return prefix + Objects.requireNonNullElse(mappedName, name) + quantifier + remapDescriptor(descriptor);
     }
 
-    private static String bareId(String internalName) {
-        int lastSlash = internalName.lastIndexOf('/');
-        return lastSlash >= 0 ? internalName.substring(lastSlash + 1) : internalName;
+    private String mapClassName(String name) {
+        String internal = name.replace('.', '/');
+        String mapped = classesByIntermediary.get(internal);
+        if (mapped == null && internal.indexOf('/') < 0) {
+            mapped = classesBareById.get(internal);
+        }
+        if (mapped == null) {
+            return name;
+        }
+        return name.indexOf('.') < 0 ? mapped : mapped.replace('/', '.');
     }
 
-    private static String replaceAll(String input, Pattern pattern, Map<String, String> mapping) {
-        if (mapping.isEmpty()) {
-            return input;
+    boolean isGameClass(String internalName) {
+        return classesByIntermediary.containsKey(internalName) || namedClasses.contains(internalName);
+    }
+
+    static String memberName(String selector) {
+        Matcher member = MEMBER.matcher(selector);
+        return member.matches() && member.group(5) != null ? member.group(3) : selector;
+    }
+
+    public String remapDescriptor(String descriptor) {
+        if (descriptor == null || descriptor.isEmpty()) {
+            return descriptor;
         }
-        Matcher matcher = pattern.matcher(input);
-        StringBuilder sb = new StringBuilder(input.length());
-        while (matcher.find()) {
-            String replacement = mapping.getOrDefault(matcher.group(), matcher.group());
-            matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
-        }
-        matcher.appendTail(sb);
-        return sb.toString();
+        return OBJECT_TYPE.matcher(descriptor).replaceAll(type ->
+            Matcher.quoteReplacement("L" + mapClassName(type.group(1)) + ";"));
     }
 
     public int classCount() {

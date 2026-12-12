@@ -1,0 +1,37 @@
+{
+  "appleskin": {
+    "version": "3.0.6+mc1.21",
+    "url": "https://cdn.modrinth.com/data/EsAfCjCV/versions/b5ZiCjAr/appleskin-fabric-mc1.21-3.0.6.jar",
+    "sha512": "accbb36b863bdeaaeb001f7552534f3bdf0f27556795cf8e813f9b32e7732450ec5133da5e0ec9b92dc22588c48ffb61577c375f596dc351f15c15ce6a6f4228"
+  },
+  "clumps": {
+    "version": "19.0.0.1",
+    "url": "https://cdn.modrinth.com/data/Wnxd13zP/versions/3ene3W1l/Clumps-fabric-1.21.1-19.0.0.1.jar",
+    "sha512": "0aa8e3508d0a40ef814d4064c0b6cadba6326128dd878fe69f30677c889cec4ccb8f639c22bdd7083a73ae8fa76e1c115b5e4b1885904dc1244b02ab2f728e78"
+  },
+  "fabric-api": {
+    "version": "0.116.17+1.21.1",
+    "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/Mys3P7lK/fabric-api-0.116.17%2B1.21.1.jar",
+    "sha512": "98c478217da19181f0e4df3ea6c2da6bdbda271c7544a4aea048513a49b444f1ff5b71dc0df6303017c48e8ff69b7bb6af6179bdf0d0e09ab3c1ee08411857a8"
+  },
+  "ferrite-core": {
+    "version": "7.0.3",
+    "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/sOzRw3CG/ferritecore-7.0.3-fabric.jar",
+    "sha512": "3ad31620fac4ff44327dc7dedbe162b2d978f3f246dc16255a6e400ce9592a0d326fe36a626f3c1bf30a11f813093cbb4dcc107af039cff724d0cdf648541fdf"
+  },
+  "jade": {
+    "version": "15.10.6+fabric",
+    "url": "https://cdn.modrinth.com/data/nvQzSEkH/versions/adpNvTZS/Jade-1.21.1-Fabric-15.10.6.jar",
+    "sha512": "fbae1c796368a09c579dd780a1d510fa5ab73f0eca370ddbfe0a9e6ca162e1b806261577306a259773f309dc4938a839b2065c5eef98b2810855c241addf17f5"
+  },
+  "mouse-tweaks": {
+    "version": "1.21-2.26-forge",
+    "url": "https://cdn.modrinth.com/data/aC3cM3Vq/versions/9IcJV4UJ/MouseTweaks-forge-mc1.21-2.26.jar",
+    "sha512": "c7566a234ed1bee1c4f03652325eb0faf174ff0669f0399cfabc0bc49509fa6d1187d55c03de397c135ae20fc5f9efedf659a50b3e65cd5a690fcd25af7d49c2"
+  },
+  "chunky": {
+    "version": "1.4.23",
+    "url": "https://cdn.modrinth.com/data/fALzjamp/versions/w5uFKMGk/Chunky-Forge-1.4.23.jar",
+    "sha512": "e722145eee4b2d88d79084d2d8fb8ac20bbffb19ea0e409c3cd7b2cf6a296e586e01642467c0d0933a4b0b6b0e701b305188b85b5b5f42a20caf1c2a6d982580"
+  }
+}

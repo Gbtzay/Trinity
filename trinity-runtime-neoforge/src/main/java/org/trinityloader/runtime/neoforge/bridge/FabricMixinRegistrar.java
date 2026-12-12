@@ -30,6 +30,8 @@ import java.util.Set;
 public final class FabricMixinRegistrar {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("TrinityMixin");
+    private static final String EARLY_QUEUED_CONFIGS_PROPERTY =
+        "trinity.earlyMixin.queuedConfigs";
 
     private FabricMixinRegistrar() {}
 
@@ -49,6 +51,8 @@ public final class FabricMixinRegistrar {
             }
         }
         requested = configs.size();
+        Set<String> earlyQueued = EarlyMixinConfigState.parse(
+            System.getProperty(EARLY_QUEUED_CONFIGS_PROPERTY));
 
         // ModLauncher's mixin class provider resolves MIXIN CLASSES (and their
         // referenced helper types) through the THREAD CONTEXT CLASSLOADER at
@@ -128,8 +132,14 @@ public final class FabricMixinRegistrar {
         ClassLoader gameClassLoader = result.classLoader();
         ClassLoader previousTccl = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(gameClassLoader);
+        int skippedEarly = 0;
         try {
             for (String config : configs) {
+                if (earlyQueued.contains(config)) {
+                    skippedEarly++;
+                    LOGGER.info("[TrinityMixin] Skipped early-queued '{}' from mod {}", config, configOwner.get(config));
+                    continue;
+                }
                 try {
                     org.spongepowered.asm.mixin.Mixins.addConfiguration(config);
                     accepted++;
@@ -144,6 +154,7 @@ public final class FabricMixinRegistrar {
         } finally {
             Thread.currentThread().setContextClassLoader(previousTccl);
         }
+        LOGGER.info("[TrinityMixin] early-queued configuration(s) skipped: {}", skippedEarly);
         LOGGER.info("[TrinityMixin] Mixin registration (direct): {} configuration(s) requested, {} accepted",
             requested, accepted);
         return accepted;

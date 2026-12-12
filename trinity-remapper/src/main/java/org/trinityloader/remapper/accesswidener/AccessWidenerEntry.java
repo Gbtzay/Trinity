@@ -18,7 +18,8 @@ public record AccessWidenerEntry(
         EXTENDABLE,
         MUTABLE,
         TRANSITIVE_ACCESSIBLE,
-        TRANSITIVE_EXTENDABLE;
+        TRANSITIVE_EXTENDABLE,
+        TRANSITIVE_MUTABLE;
 
         public boolean isAccessible() {
             return this == ACCESSIBLE || this == TRANSITIVE_ACCESSIBLE;
@@ -28,8 +29,14 @@ public record AccessWidenerEntry(
             return this == EXTENDABLE || this == TRANSITIVE_EXTENDABLE;
         }
 
+        public boolean isMutable() {
+            return this == MUTABLE || this == TRANSITIVE_MUTABLE;
+        }
+
         public boolean isTransitive() {
-            return this == TRANSITIVE_ACCESSIBLE || this == TRANSITIVE_EXTENDABLE;
+            return this == TRANSITIVE_ACCESSIBLE
+                || this == TRANSITIVE_EXTENDABLE
+                || this == TRANSITIVE_MUTABLE;
         }
     }
 
@@ -66,7 +73,7 @@ public record AccessWidenerEntry(
         if (targetType == TargetType.FIELD && operation.isExtendable()) {
             throw new IllegalArgumentException("Fields do not support extendable operations");
         }
-        if (targetType != TargetType.FIELD && operation == Operation.MUTABLE) {
+        if (targetType != TargetType.FIELD && operation.isMutable()) {
             throw new IllegalArgumentException("Only fields support mutable operations");
         }
     }

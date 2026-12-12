@@ -16,8 +16,7 @@ import java.util.zip.ZipFile;
 
 /**
  * Pre-flight mixin audit: checks, per mixin configuration, that the classes a
- * mixin targets actually exist among the remap classpath jars (the
- * intermediary-namespaced game jars). A target that is missing there is a
+ * mixin targets actually exist among the runtime game jars. A target that is missing there is a
  * mixin that will fail at apply time (or silently no-op); reporting it at
  * transform time turns a runtime surprise into an attributed degradation.
  *
@@ -33,10 +32,22 @@ public final class MixinAudit {
     public record MissingTarget(String config, String mixinClass, String targetClass) {}
 
     private final List<Path> classpathJars;
+    private final ClassLoader fallbackClassLoader;
+    private final boolean dedicatedServer;
     private final Map<String, Boolean> classPresence = new LinkedHashMap<>();
 
     public MixinAudit(List<Path> classpathJars) {
+        this(classpathJars, null, false);
+    }
+
+    public MixinAudit(List<Path> classpathJars, ClassLoader fallbackClassLoader) {
+        this(classpathJars, fallbackClassLoader, false);
+    }
+
+    public MixinAudit(List<Path> classpathJars, ClassLoader fallbackClassLoader, boolean dedicatedServer) {
         this.classpathJars = classpathJars == null ? List.of() : List.copyOf(classpathJars);
+        this.fallbackClassLoader = fallbackClassLoader;
+        this.dedicatedServer = dedicatedServer;
     }
 
     /**
@@ -47,56 +58,17 @@ public final class MixinAudit {
     public List<MissingTarget> audit(Path remappedJar) throws Exception {
         List<MissingTarget> findings = new ArrayList<>();
         try (ZipFile zip = new ZipFile(remappedJar.toFile())) {
-            var entries = zip.entries();
-            while (entries.hasMoreElements()) {
-                ZipEntry entry = entries.nextElement();
-                if (entry.isDirectory() || !entry.getName().endsWith(".mixins.json")) {
-                    continue;
-                }
-                String content;
-                try (InputStream in = zip.getInputStream(entry)) {
-                    content = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-                }
-                auditConfig(entry.getName(), content, zip, findings);
-            }
-        }
-        return findings;
-    }
-
-    private void auditConfig(String configName, String configJson, ZipFile zip,
-                             List<MissingTarget> findings) {
-        com.google.gson.JsonObject config;
-        try {
-            config = com.google.gson.JsonParser.parseString(configJson).getAsJsonObject();
-        } catch (RuntimeException e) {
-            return;
-        }
-        String pkg = config.has("package") && config.get("package").isJsonPrimitive()
-            ? config.get("package").getAsString().replace('.', '/')
-            : "";
-
-        for (String key : java.util.List.of("mixins", "client", "server")) {
-            com.google.gson.JsonArray list = config.has(key) && config.get(key).isJsonArray()
-                ? config.getAsJsonArray(key)
-                : new com.google.gson.JsonArray();
-            for (com.google.gson.JsonElement element : list) {
-                if (!element.isJsonPrimitive()) {
-                    continue;
-                }
-                String entry = element.getAsString();
-                int generic = entry.indexOf('<');
-                if (generic >= 0) {
-                    entry = entry.substring(0, generic);
-                }
-                String mixinInternal = pkg.isEmpty() ? entry : pkg + "/" + entry;
-                List<String> targets = readMixinTargets(zip, mixinInternal);
-                for (String target : targets) {
-                    if (!classExists(target)) {
-                        findings.add(new MissingTarget(configName, mixinInternal, target));
+            for (MixinConfig config : MixinConfig.read(zip)) {
+                for (String mixin : config.classes()) {
+                    for (String target : readMixinTargets(zip, mixin)) {
+                        if (!classExists(target, zip)) {
+                            findings.add(new MissingTarget(config.name(), mixin, target));
+                        }
                     }
                 }
             }
         }
+        return findings;
     }
 
     /**
@@ -147,7 +119,7 @@ public final class MixinAudit {
                                 String t = s.endsWith(".class")
                                     ? s.substring(0, s.length() - 6)
                                     : s;
-                                targets.add(t);
+                                targets.add(t.replace('.', '/'));
                             }
                         }
                     };
@@ -159,16 +131,22 @@ public final class MixinAudit {
         return targets;
     }
 
-    private boolean classExists(String internalName) {
+    private boolean classExists(String internalName, ZipFile selfJar) {
         if (internalName.isEmpty() || internalName.endsWith("*")) {
             return true; // wildcard targets can't be pre-checked statically
+        }
+        if (dedicatedServer && isClientOnlyTarget(internalName)) {
+            return true;
+        }
+        String resource = internalName + ".class";
+        if (selfJar != null && selfJar.getEntry(resource) != null) {
+            return true;
         }
         Boolean cached = classPresence.get(internalName);
         if (cached != null) {
             return cached;
         }
         boolean exists = false;
-        String resource = internalName + ".class";
         for (Path jar : classpathJars) {
             try (ZipFile zip = new ZipFile(jar.toFile())) {
                 if (zip.getEntry(resource) != null) {
@@ -179,7 +157,15 @@ public final class MixinAudit {
                 // unreadable jar: treat as non-authoritative
             }
         }
+        if (!exists && fallbackClassLoader != null && fallbackClassLoader.getResource(resource) != null) {
+            exists = true;
+        }
         classPresence.put(internalName, exists);
         return exists;
+    }
+
+    private static boolean isClientOnlyTarget(String internalName) {
+        return internalName.startsWith("net/minecraft/client/")
+            || internalName.startsWith("com/mojang/blaze3d/");
     }
 }
